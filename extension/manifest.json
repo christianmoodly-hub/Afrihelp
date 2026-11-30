@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Afrihelp Chat Helper",
+  "version": "1.0.0",
+  "description": "Suggests WhatsApp replies from your Afrihost notes and the Help Centre. You copy the text. It never sends a message.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "chat-helper@afrihelp.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["personalCommunications", "websiteContent"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "sidebar_action": {
+    "default_title": "Chat Helper",
+    "default_panel": "sidebar.html",
+    "default_icon": "icons/icon.png"
+  },
+  "icons": {
+    "48": "icons/icon.png"
+  },
+  "permissions": ["storage", "tabs"],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "https://help.afrihost.com/*",
+    "https://www-dev-cms.afrihost.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "scripts": ["lib/redact.js", "lib/search.js", "background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["lib/redact.js", "content/whatsapp.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "_execute_sidebar_action": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+H"
+      },
+      "description": "Open the Chat Helper sidebar"
+    }
+  }
+}

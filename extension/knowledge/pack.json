@@ -1,0 +1,833 @@
+{
+  "entries": [
+    {
+      "id": "p1",
+      "product": "LTE",
+      "symptom": "LTE shows no service or keeps dropping",
+      "probe": [
+        "Which package is it: SIM only or SIM + device?",
+        "Did the client move, or is the router at a different address from the one on the account?",
+        "What do the router's signal lights or status page show?",
+        "Is the SIM in the Afrihost-approved router and not another device?"
+      ],
+      "checks": [
+        "Confirm the service address on the account matches where the router is (Pure Wireless SIMs are locked to the location given at sign-up).",
+        "If it differs, update the location (trainer notes: limit of 10 location updates a year).",
+        "Confirm the device is on the approved list (a non-approved device can get the SIM suspended).",
+        "Confirm the APN: MTN = ws.afrihost.fwa (Telkom = afrihost or internet).",
+        "Check coverage at the address, and allow time for activation after any change."
+      ],
+      "fix": "Correct the registered address, reboot the router and allow a few minutes (activation can lag).",
+      "escalate": "Address, device and APN are all correct and there is still no service. Escalate with what you checked.",
+      "source": "Trainer notes; Afrihost Help Centre (Pure Wireless MTN FAQs); wireless terms",
+      "date": "2026-11-29",
+      "verified": false
+    },
+    {
+      "id": "p2",
+      "product": "AirMobile",
+      "symptom": "AirMobile port-in stuck on Awaiting Port In",
+      "probe": [
+        "Did the client insert the new SIM before the port-in finished?",
+        "Did they get the OTP SMS and reply with the same code within 4 hours?",
+        "Is the old SIM still working?",
+        "What day and time was the port-in started?"
+      ],
+      "checks": [
+        "In Mojo, look at the port-in request status. Pending Order with no Port ID, or no MVNO port-in request found, means it never started on the network.",
+        "Check the client has no outstanding balance and is not in a contract with the old network.",
+        "Porting hours (trainer notes): Mon-Fri 09:00-17:00, Sat 09:00-13:00, no Sunday processing.",
+        "If the SIM was inserted early: remove it and re-initiate the port-in (trainer notes)."
+      ],
+      "fix": "Re-initiate the port-in correctly: client replies to the OTP within 4 hours, waits for the old SIM to lose signal, then inserts the AirMobile SIM (physical or eSIM).",
+      "escalate": "Request never started or stays stuck. Escalate per your team process. The Mojo AirMobile panel says not to ask the client to change the APN, and to escalate device problems to the NOC.",
+      "source": "Trainer notes; Mojo AirMobile panel",
+      "date": "2026-11-29",
+      "verified": false
+    },
+    {
+      "id": "p3",
+      "product": "Hosting",
+      "symptom": "Email not arriving in the mailbox",
+      "probe": [
+        "Which email address and domain?",
+        "Since when, and does sending work?",
+        "Which webmail or app is the client checking, and which login?",
+        "One sender or all senders?"
+      ],
+      "checks": [
+        "Domain status: domaintool --dns {domain} and whois (server hold, client hold, not registered).",
+        "cPanel Track Delivery: search the address. Success/Accepted with delivery to the mailbox means it arrived.",
+        "Open the delivery details to see where it was delivered.",
+        "Check the client is logged in as the full address (not the main account), and check all folders, junk and folder subscriptions.",
+        "Check forwarders, filters, BoxTrapper, spam quarantine and quota.",
+        "Check MX records and SPE routing."
+      ],
+      "fix": "Depends on the cause found: wrong mailbox, filter, quota or routing.",
+      "escalate": "Still unresolved after these checks. Escalate to the Server Admin (trainer notes).",
+      "source": "Trainer email troubleshooting steps; practical lab",
+      "date": "2026-11-29",
+      "verified": false
+    },
+    {
+      "id": "p4",
+      "product": "Fibre",
+      "symptom": "Client wants to cancel fibre",
+      "probe": [
+        "Which fibre provider? Is it Vuma Reach?",
+        "Why are they cancelling?",
+        "When did it activate (under 6 months)?",
+        "Are they moving house (relocation may fit better)?"
+      ],
+      "checks": [
+        "Standard fibre: one full calendar month's notice. Notice submitted during a month until 23:00 on its last day ends on the last day of the next month. After 23:00 it counts as the following month.",
+        "Vuma Reach differs (15th cut-off, before the billing run, no R999 fee).",
+        "Under 6 months from activation, or in arrears: R999 fee (not Vuma Reach).",
+        "Cancellations only via ClientZone. Can be reactivated up to 7 days before the end date.",
+        "Offer relocation if moving, and a retention offer if eligible (once per client)."
+      ],
+      "fix": "Submit the cancellation, state the end date and any fee up front.",
+      "escalate": "Dispute about dates or fees. Team leader.",
+      "source": "Afrihost fibre and general terms",
+      "date": "2026-11-29",
+      "verified": false
+    },
+    {
+      "id": "p5",
+      "product": "Hosting",
+      "symptom": "Domain expired or in closed redemption",
+      "probe": [
+        "Local (.co.za) or international domain?",
+        "Is the website still working? Is email?",
+        "When did it expire?"
+      ],
+      "checks": [
+        "Local (trainer notes): valid 1 year, .co.za renewal R109; 5 days pending suspension and 5 days pending delete (site still works); closed redemption (site down). Fee R349 - confirm.",
+        "International: 0-45 day grace, closed redemption R180, then 5 days pending delete (cannot be renewed after).",
+        "Confirm the stage with domaintool --dns and whois."
+      ],
+      "fix": "Renew or redeem as the stage allows and explain the fee.",
+      "escalate": "Unsure of the stage or the fee. Team leader.",
+      "source": "Trainer notes (fees to be verified)",
+      "date": "2026-11-29",
+      "verified": false
+    },
+    {
+      "id": "n1",
+      "product": "AirMobile",
+      "symptom": "AirMobile has no data or the phone will not stay on the Afrihost APN",
+      "probe": [
+        "Is this a physical SIM or an eSIM?",
+        "Is the phone on the MTN approved device list?",
+        "Are they trying to roam outside South Africa?"
+      ],
+      "checks": [
+        "AirMobile is an MVNO on another operator's network, limited to South Africa. It cannot roam onto another network.",
+        "APN name and APN value are both ws.air.mvno. APN type is default,supl.",
+        "Delete every other saved APN so the phone does not switch back.",
+        "eSIM devices must be approved by MTN and listed on the approved device list.",
+        "MSISDN is the cell number on the network. ICCID is the SIM serial on the hardware."
+      ],
+      "fix": "Set the only APN to ws.air.mvno, save it, and restart the device.",
+      "escalate": "APN is correct, the device is approved, and there is still no data.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n2",
+      "product": "AirMobile",
+      "symptom": "AirMobile airtime, data rollover, or package limit question",
+      "probe": [
+        "Is the question about airtime, monthly data, or how many packages they can have?",
+        "Are they trying to share data with another number?"
+      ],
+      "checks": [
+        "Prepaid airtime carries over for 12 months.",
+        "Purchased or monthly data expires at the end of the following calendar month.",
+        "An entity can only have two promotional AirMobile packages.",
+        "Air-to-Air calls are free. Data can only be shared between numbers on the same package.",
+        "A SIM swap can be done in the AirMobile app to keep the number, including eSIM to physical SIM.",
+        "USSD: *135# product options, *135*1# top-up, *135*11# data, *136# balances.",
+        "Auto top-up examples in the notes: R100 airtime at a R2 balance, and 10GB data at 100MB remaining. Custom rules and manual top-up also exist. Refer-a-friend is Give 5GB, Get 5GB."
+      ],
+      "fix": "Explain the rollover or limit that matches what they asked, and point them at *136# or the app if they need the live balance.",
+      "escalate": "The app balance does not match what the notes say should happen.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n3",
+      "product": "AirMobile",
+      "symptom": "AirMobile RICA documents were rejected or the client asks what to send",
+      "probe": [
+        "Which document was rejected?",
+        "How old is the proof of address?"
+      ],
+      "checks": [
+        "Certified ID copy, or a temporary ID with an affidavit.",
+        "Proof of address not older than 3 months: bank statement, proof of account, utility bill, or municipality statement. Lease agreements are not accepted.",
+        "A clear selfie holding the ID. The ID must be readable. If the ID is unavailable, a valid driver's licence that does not expire within 2 years is acceptable."
+      ],
+      "fix": "Ask them to resend only the document that failed, using the list above.",
+      "escalate": "The documents match the list and RICA is still rejected.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n4",
+      "product": "AirMobile",
+      "symptom": "AirMobile data works but the client cannot make calls",
+      "probe": [
+        "Does mobile data work on that SIM?",
+        "Do they have airtime or an active package that includes calls?"
+      ],
+      "checks": [
+        "Trainer notes: if data works and calls do not, check whether the CSP value is 561."
+      ],
+      "fix": "Check the CSP value. The notes only name 561 as the value to look for. Do not invent a menu path.",
+      "escalate": "CSP is not 561, or it is 561 and calls still fail.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n5",
+      "product": "AirMobile",
+      "symptom": "AirMobile eSIM will not activate",
+      "probe": [
+        "Did they scan the QR code from the email?",
+        "Did they confirm disconnecting the active SIM and restart?",
+        "Did an activation SMS arrive?"
+      ],
+      "checks": [
+        "Install path in the notes: scan the QR code from the email, add it, confirm disconnecting the active SIM, save and restart, then wait for the activation SMS.",
+        "If provisioning fails on MTN's side, the client needs a new SIM."
+      ],
+      "fix": "Walk the install path once. If there is still no activation SMS, a new SIM is required.",
+      "escalate": "A new SIM was already issued and the eSIM still fails. Device problems go to the NOC, not an APN change.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n6",
+      "product": "LTE",
+      "symptom": "Fixed LTE suspended after the SIM was moved or put in another device",
+      "probe": [
+        "Did the router move to a different address?",
+        "Was the SIM put into a phone or a router that is not the Afrihost device?"
+      ],
+      "checks": [
+        "Fixed LTE is locked to one physical location.",
+        "The physical location can be updated 10 times a year. Moving the SIM without an address update in ClientZone can suspend or terminate the service.",
+        "The SIM only works in an approved device. An unapproved device suspends the LTE service.",
+        "Exception in the notes: the SIM may be put in a phone for a 10-minute window only to check whether there is an internet connection."
+      ],
+      "fix": "Put the SIM back in the approved router at the registered address, or update the address in ClientZone if they have moved, then allow the service to restore.",
+      "escalate": "The SIM is in the approved router at the registered address and the service stays suspended.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n7",
+      "product": "LTE",
+      "symptom": "LTE speed, fair-use threshold, APN, or activation time",
+      "probe": [
+        "Which network is the package on: MTN, Telkom, or Pure LTE?",
+        "Have they passed a large amount of data this month?",
+        "When was the SIM delivered or the address last changed?"
+      ],
+      "checks": [
+        "Packages in the notes are uncapped, as SIM-only or SIM plus device. The client must check coverage before sign-up.",
+        "Passing the 100GB threshold reduces speeds to 4Mbps. An upsell to a higher threshold is the suggestion in the notes.",
+        "Telkom LTE speeds in the notes are about 10-150Mbps. MTN LTE is about 20-40Mbps. Pure LTE has the most compatible devices. LTE Advanced means LTE 4G.",
+        "APNs: MTN ws.afrihost.fwa, Telkom internet, Afrihost Console afrihost.",
+        "Activation after delivery: Pure LTE (MTN) up to 24 hours. Telkom Wireless or Vodacom Wireless 24-48 hours."
+      ],
+      "fix": "If they are over the threshold, explain the 4Mbps drop. If the service is new, give the activation window. If the APN is wrong, correct it and reboot.",
+      "escalate": "Speeds stay low on a LAN cable, under the threshold, with the correct APN, after the activation window.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n8",
+      "product": "LTE",
+      "symptom": "LTE router delivery, promo device, or the R999 cancellation fee",
+      "probe": [
+        "Was the router free with a promotional package, or did they buy it?",
+        "Are they inside the first 6 months?",
+        "Is this SIM-only, with no router?"
+      ],
+      "checks": [
+        "SIM-only delivery has no delivery charge.",
+        "Promotional SIM plus free device includes free delivery, a 6-month term, and a R999 cancellation fee if they cancel or fall into arrears within 6 months.",
+        "A legal entity can only take three promotional LTE packages.",
+        "A non-promotional router takes 3-5 working days and a R249 delivery fee charged before dispatch. Buying the router outright has a R1000 discount in the notes.",
+        "The SIM is activated before delivery and pro-rata billing starts on activation.",
+        "SIM-only, with no router, has no R999 fee. Cancel before the 15th and the service ends on the last day of the same month. Cancel after the 15th and it ends on the last day of the following month."
+      ],
+      "fix": "State the fee and the end date that match the package before you process anything.",
+      "escalate": "The fee or the end date is disputed. Team leader.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n9",
+      "product": "Billing",
+      "symptom": "Failed debit order or an admin fee the client does not recognise",
+      "probe": [
+        "Which attempt failed: the first, the second, or a later one?",
+        "Do they want the fee explained, or a new payment method?"
+      ],
+      "checks": [
+        "Service is month-to-month, paid in advance. The debit order date in the notes is the 1st of every month.",
+        "The notes list two admin-fee brackets and say to confirm which applies: R3 on the first attempt and R5 on the second, or R20 on the first, R30 on the second, and R50 on the final bracket."
+      ],
+      "fix": "Explain that a failed debit order can add an admin fee, and confirm the amount on the invoice before quoting a figure you are not sure of.",
+      "escalate": "The fee on the invoice does not match either bracket in the notes. Team leader.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n10",
+      "product": "LTE",
+      "symptom": "Fixed wireless has no connectivity",
+      "probe": [
+        "Is the service active, or could it be suspended?",
+        "Is the router at the registered address?",
+        "What do the signal lights show?"
+      ],
+      "checks": [
+        "In Mojo the router buttons named in the notes are View Auth, Data Link, and Session Audit.",
+        "Pre-checks: service active and not suspended, device at the geo-locked address, no area outage.",
+        "Power cycle: off for 15 seconds, then on. Check signal LEDs. Move the router near a window or higher up. Force LTE or 4G only if the router supports it.",
+        "APN: ws.afrihost.fwa for MTN, internet for Telkom, blank username and password, IPv4 only, then save and reboot.",
+        "A traceroute from the notes is tracert to the address you are testing, from Command Prompt."
+      ],
+      "fix": "Work through the power cycle, placement, and APN, then retest.",
+      "escalate": "Record the registered address, router model and firmware, public IP, APN used, and a LAN speed test, then escalate.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n11",
+      "product": "LTE",
+      "symptom": "Fixed wireless is slow or the connection drops",
+      "probe": [
+        "Is the slowness on Wi-Fi only, or also on a LAN cable?",
+        "Is it only at night or in peak hours?",
+        "Have they passed the data threshold?"
+      ],
+      "checks": [
+        "Test with a LAN cable to rule out Wi-Fi interference.",
+        "Check peak-hour congestion.",
+        "Lock the LTE band if the router supports it.",
+        "Capture a speed test before escalating.",
+        "A 100GB threshold drops speed to 4Mbps on the packages described in the training notes."
+      ],
+      "fix": "If Wi-Fi is the only slow path, treat it as a local wireless problem. If the LAN test is also slow and they are over the threshold, explain the 4Mbps cap.",
+      "escalate": "LAN speed test is still poor, under the threshold, outside an obvious peak, with the correct APN. Send the escalation checklist from the no-connectivity note.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n12",
+      "product": "VoIP",
+      "symptom": "Pure VoIP will not register, or the client needs the server details",
+      "probe": [
+        "Is the number an 087 number or a ported geographic number?",
+        "Do they have stable internet and a VoIP phone or the Pure VoIP app?",
+        "Where are they entering the username and password?"
+      ],
+      "checks": [
+        "Enabled numbers start with 087. Ported landline numbers are geographic.",
+        "SIP server in the notes is sip.afrihost.com. Username and password are provided at signup.",
+        "Pure VoIP to Pure VoIP calls are free. Top-ups last 30 days. Allocated voice minutes roll over for 3 months.",
+        "If the VoIP server itself is down, escalate to Telviva."
+      ],
+      "fix": "Confirm the app or phone is pointed at sip.afrihost.com with the signup username and password.",
+      "escalate": "The server is down, or the details are correct and the line still will not register. Telviva for a server outage.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n13",
+      "product": "VoIP",
+      "symptom": "Client wants to port a landline number to Pure VoIP",
+      "probe": [
+        "Do they have a recent paid statement from the current landline provider?",
+        "Have they completed the porting form in ClientZone?"
+      ],
+      "checks": [
+        "Porting takes up to 14 working days once accepted.",
+        "The notes list an R99 porting administration fee.",
+        "Required: signed porting request form completed in ClientZone, copy of ID, a paid up-to-date statement from the current landline provider, proof of payment of that account, and RICA (clear selfie, proof of address under 3 months, no lease agreements)."
+      ],
+      "fix": "Collect the missing document and tell them the wait is up to 14 working days after it is accepted, plus the R99 admin fee from the notes.",
+      "escalate": "Every document is in and the port is past 14 working days.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n14",
+      "product": "VoIP",
+      "symptom": "VoIP call quality is poor, one-way audio, or the line drops",
+      "probe": [
+        "Does ClientZone show the VoIP connection as healthy?",
+        "Are they on Wi-Fi or a cable?",
+        "Does the internet itself drop or feel slow?"
+      ],
+      "checks": [
+        "The notes say most VoIP quality problems come from poor internet, latency, or the local network.",
+        "If ClientZone shows the connection healthy on Afrihost's side, check the client's router: SIP ALG, NAT, and Wi-Fi stability."
+      ],
+      "fix": "If the Afrihost side is healthy, ask them to try a cabled connection and to disable SIP ALG on the router if they can see that setting.",
+      "escalate": "ClientZone does not show the connection as healthy, or a cabled test is still poor. Include what ClientZone showed.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n15",
+      "product": "VoIP",
+      "symptom": "Client cannot receive calls on the VoIP number",
+      "probe": [
+        "Can they make calls out?",
+        "What transport is the phone using, UDP or TCP?"
+      ],
+      "checks": [
+        "The client-case note says to change the transport from UDP to TCP, or from TCP to UDP."
+      ],
+      "fix": "Ask them to switch the SIP transport to the other of UDP or TCP and test an inbound call again.",
+      "escalate": "Both transports were tried and inbound calls still fail.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n16",
+      "product": "VoIP",
+      "symptom": "VoIP shows no service and the password is rejected after a reset",
+      "probe": [
+        "Where are they entering the password: a desk phone, PortSIP, or another app?",
+        "Was the password reset in ClientZone, and what error appeared?"
+      ],
+      "checks": [
+        "The case notes say the password was reset and the device still said incorrect password.",
+        "There is no confirmed fix in Voip.pdf for this."
+      ],
+      "fix": "Do not invent another reset step. Tell the client you are escalating it with the exact error.",
+      "escalate": "Escalate with the error text and that a password reset was already tried.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n17",
+      "product": "VoIP",
+      "symptom": "Client wants voicemail set up on a Yealink T33G",
+      "probe": [
+        "Is the phone already registered and able to make calls?",
+        "Do they want the voicemail button explained, or the mailbox created?"
+      ],
+      "checks": [
+        "Voip.pdf records this request and does not contain the steps."
+      ],
+      "fix": "Do not guess the phone menu. Check the Help Centre, and if it has no Yealink T33G voicemail article, escalate.",
+      "escalate": "No matching Help Centre article.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n18",
+      "product": "VoIP",
+      "symptom": "International VoIP calls fail but local calls work",
+      "probe": [
+        "What exactly do they dial before the country code?",
+        "Does a local call still work?"
+      ],
+      "checks": [
+        "The case note says international calls need 00 before the number."
+      ],
+      "fix": "Ask them to dial 00, then the country code and the number, with no extra exit code.",
+      "escalate": "00 plus the number still fails and local calls work.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n19",
+      "product": "VoIP",
+      "symptom": "Client cannot find an iOS app that accepts their Pure VoIP details",
+      "probe": [
+        "Are they on an iPhone?",
+        "Did they try Zoiper or the Telviva app?"
+      ],
+      "checks": [
+        "The case note says Zoiper is a subscription and Telviva did not offer a login with their VoIP details.",
+        "The app named as the solution is PortSIP UC."
+      ],
+      "fix": "Ask them to install PortSIP UC and sign in with the Pure VoIP username and password, using sip.afrihost.com if the app asks for a server.",
+      "escalate": "PortSIP UC rejects the signup credentials.",
+      "source": "Voip.pdf; SIP server from TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n20",
+      "product": "VoIP",
+      "symptom": "ClientZone cannot load the VoIP product while resetting the password or opening config",
+      "probe": [
+        "What is the exact error?",
+        "Are other ClientZone pages opening?"
+      ],
+      "checks": [
+        "Errors recorded in the notes: we can't fetch your current VoIP product configuration, we are unable to fetch your products right now, and a config button that errors.",
+        "The recorded action is to escalate. There is no local workaround in the notes."
+      ],
+      "fix": "Tell the client the product page is not loading on our side and that you are escalating it so they do not keep retrying.",
+      "escalate": "Escalate with the exact error. Do this even if other ClientZone pages work.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n21",
+      "product": "VoIP",
+      "symptom": "Client cannot see a cancel button for VoIP in ClientZone",
+      "probe": [
+        "Can they open the VoIP product in ClientZone?",
+        "Is the service still Waiting on number location or a port?",
+        "Do they actually not see a cancel service button, or is the button somewhere else?"
+      ],
+      "checks": [
+        "The notes say to escalate only when the client says they do not see the cancel service button in ClientZone.",
+        "One case was a Call Time 50 package stuck on Waiting number location while a port was pending. They wanted to drop the number and cancel, and the button was missing."
+      ],
+      "fix": "If the button is missing, do not talk them through a cancel path that is not on the screen. Escalate.",
+      "escalate": "Escalate when the cancel service button is not in ClientZone. Include the product status, especially if a port is still pending.",
+      "source": "Voip.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n22",
+      "product": "Fibre",
+      "symptom": "Client has just signed up for fibre and wants the order status",
+      "probe": [
+        "Which fibre network is the order on?",
+        "Do they already have an installation date?"
+      ],
+      "checks": [
+        "The connectivity notes say to check the FNO portal for the status and whether the fibre can be reactivated.",
+        "The writer had not completed that process and said to escalate if they cannot do it themselves."
+      ],
+      "fix": "Check the FNO portal if you have access. If you cannot see a status you can act on, escalate rather than guessing a date.",
+      "escalate": "You cannot confirm or reactivate the order in the FNO portal.",
+      "source": "Connectivity.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n23",
+      "product": "Fibre",
+      "symptom": "No ONT at the premises, or the fibre was ordered for a cottage",
+      "probe": [
+        "Is the address a freestanding house?",
+        "Is there a cottage or granny flat, and was the order placed on the main house or the cottage?",
+        "Has an ONT ever been installed there?"
+      ],
+      "checks": [
+        "If the client confirms a freestanding house and a missing ONT, the notes say to place the order on the FNO portal.",
+        "If the address entered is not the main house, or they need service at a cottage that never had fibre, request an additional installation.",
+        "If there was no ONT, place the order if you can, otherwise escalate."
+      ],
+      "fix": "Confirm the order address is the building they want connected, then place the FNO order or the additional-install request.",
+      "escalate": "You cannot place the order on the FNO portal.",
+      "source": "Connectivity.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n24",
+      "product": "Fibre",
+      "symptom": "Previous tenant removed the fibre equipment from the main house",
+      "probe": [
+        "Was there previously an installation in the main house?",
+        "Did the previous tenant take the equipment?",
+        "Has the cottage ever had its own installation?"
+      ],
+      "checks": [
+        "The case note: previous installation in the main house, tenant took the equipment, cottage never had fibre.",
+        "The recorded solution is to place an order on the Openserve portal. The client should expect a call to schedule an appointment."
+      ],
+      "fix": "Place the Openserve order and tell them to expect a scheduling call.",
+      "escalate": "You cannot place the Openserve order.",
+      "source": "Connectivity.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n25",
+      "product": "Fibre",
+      "symptom": "Client wants the outdoor fibre cable moved because of renovations",
+      "probe": [
+        "Where does the cable run now, and where do they need it?",
+        "Is the cable at risk of being damaged?"
+      ],
+      "checks": [
+        "The case note: cable over the wall, client wants it under the wall, and there was no outdoor-transfer option on the portal.",
+        "An order was placed anyway. The client should expect a call to schedule the appointment."
+      ],
+      "fix": "Place the order for the reroute and tell them to expect a scheduling call. Do not promise a date.",
+      "escalate": "The portal will not take the order.",
+      "source": "Connectivity.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n26",
+      "product": "Fibre",
+      "symptom": "Openserve fibre is a missing ONT or an indoor transfer",
+      "probe": [
+        "Is the ONT missing, or do they need the fibre point moved indoors?",
+        "Which provider is it?"
+      ],
+      "checks": [
+        "The connectivity notes say Openserve problems of this kind are mostly a missing ONT or an indoor transfer.",
+        "Both are handled by placing an order on the Openserve portal. The client gets a call to schedule."
+      ],
+      "fix": "Place the Openserve order and set the expectation of a scheduling call.",
+      "escalate": "The order cannot be placed.",
+      "source": "Connectivity.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n27",
+      "product": "Fibre",
+      "symptom": "What fibre includes, or a Vuma Reach payment question at month end",
+      "probe": [
+        "Is this standard fibre or Vuma Reach?",
+        "Is the question about installation, use of the line, or a payment cut-off?"
+      ],
+      "checks": [
+        "Training notes: fibre is uncapped, unlimited, and unthrottled, residential use only, about one week to install, and a R249 delivery fee.",
+        "Standard cancellation is one full calendar month's notice, submitted by 23:00 on the last day of the month to count for that month, ending at the end of the following month.",
+        "Cancelling within the first 6 months is a R999 fee in the notes. Vuma Reach is prepaid and that fee is not applied the same way.",
+        "A known pain point in the notes is Vuma Reach end-of-month payments, and fibre or FNO setup."
+      ],
+      "fix": "Use the cancellation playbook if they want to cancel. For a new install, give the one-week expectation only as a guide and confirm the order status rather than promising a day.",
+      "escalate": "The FNO date or a Vuma Reach payment does not match what ClientZone shows.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n28",
+      "product": "Hosting",
+      "symptom": "Client asks who manages the domain, or what hosting, DNS, or parking means",
+      "probe": [
+        "Is the domain .co.za or international?",
+        "Do they want to register, transfer, or point a domain they already have?"
+      ],
+      "checks": [
+        "Hosting is server space so a site is reachable. A domain is the address. Parking is holding a domain with no site. Pointing sends the domain to a host via DNS.",
+        "Sign-up paths in ClientZone: new domain, transfer, or self-managed.",
+        "ZACR manages local .co.za domains. OpenSRS / Tucows manages international domains. Afrihost is the registrar. The registrant is the owner.",
+        "WHM manages shared hosting accounts. The OpenSRS portal manages international domains.",
+        "Downgrading or transferring a domain within 6 months makes the client liable for the domain registration fee, according to the notes.",
+        "An expired domain must be renewed to keep it. Use the expired-domain playbook for the fees."
+      ],
+      "fix": "Name the role that matches their question, and do the change in the portal that owns it.",
+      "escalate": "The registry status does not match what ClientZone shows.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n29",
+      "product": "Hosting",
+      "symptom": "Linux or Windows hosting, or which mail protocol to use",
+      "probe": [
+        "Is the package Linux or Windows?",
+        "Do they want the mail app to download mail (POP) or keep it on the server (IMAP)?"
+      ],
+      "checks": [
+        "Linux hosting uses cPanel, MySQL, and PHP.",
+        "Windows hosting uses SolidCP for the website and cPanel for email, plus MS SQL, ASP, and Softaculous.",
+        "Email supports POP3 and IMAP.",
+        "AfriDesign space upgrades: during business hours refer them to AfriDesign. After hours, handle the request directly."
+      ],
+      "fix": "Direct website tasks to the panel for that package, and email tasks to cPanel. Choose IMAP if they use more than one device.",
+      "escalate": "The panel they should have is missing from the account.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n30",
+      "product": "Hosting",
+      "symptom": "Website on the server is suddenly very slow",
+      "probe": [
+        "Which server or hostname is the site on?",
+        "Is the slowness the website, email, or both?"
+      ],
+      "checks": [
+        "Hosting.pdf records load spikes on mondo.aserv.co.za as the reason a site on that server was slow.",
+        "Do not tell every client that this server is slow. Check whether their site is actually on that host before you use this."
+      ],
+      "fix": "If the site is on mondo.aserv.co.za and other checks are clean, explain that the server has had load spikes and you are escalating the slowness.",
+      "escalate": "The site is slow and it is not explained by quota, a bad script they just deployed, or a local connection.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n31",
+      "product": "Hosting",
+      "symptom": "Outlook send fails with SMTP 503 Valid RCPT command must precede DATA",
+      "probe": [
+        "Does webmail send successfully?",
+        "Which outgoing port and server is Outlook using?",
+        "Is SMTP authentication turned on?"
+      ],
+      "checks": [
+        "The notes say this 503 means the outgoing SMTP connection was not authenticated.",
+        "SSL settings recorded for that case: username is the full email address, incoming 995 for POP or 993 for IMAP, outgoing 465, incoming and outgoing server dva.aserv.co.za, SSL on, SMTP authentication on.",
+        "Non-SSL settings recorded for that case: incoming 110 for POP or 143 for IMAP, outgoing 25, server mail.dva.aserv.co.za, SMTP authentication on, SSL off.",
+        "The notes leave open whether port 25 should be 587. Do not insist on a port the article or the client's server does not show."
+      ],
+      "fix": "Turn on SMTP authentication and set the username to the full email address. Prefer the SSL ports if the mail client supports them. Confirm the server name against their own hosting, because dva.aserv.co.za came from one case.",
+      "escalate": "Webmail sends, SMTP authentication is on, and Outlook still returns 503. Server Admin.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n32",
+      "product": "Hosting",
+      "symptom": "Browser shows an SSL certificate error on the client's domain",
+      "probe": [
+        "Is the error on their domain, or on webmail?",
+        "Do they want the free cPanel certificate?"
+      ],
+      "checks": [
+        "The case note says to ask the client to confirm before loading a free cPanel certificate for the domain."
+      ],
+      "fix": "Get a clear yes, then install the free cPanel certificate. Do not install it without that confirmation.",
+      "escalate": "The free certificate installs and the browser warning remains.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n33",
+      "product": "Hosting",
+      "symptom": "Website stays on a coming soon page after the client uploaded the site in cPanel",
+      "probe": [
+        "Which file did they upload, index.html or index.php?",
+        "Which directory is the domain's document root?"
+      ],
+      "checks": [
+        "The case note: the site used index.html, and the server preferred index.php, so the coming soon page kept loading.",
+        "public_html was not the directory actually serving the domain."
+      ],
+      "fix": "Check the document root and which index file is first. Put their site's index in the directory the domain uses, or rename it so it is the file the server opens first.",
+      "escalate": "The correct index file is in the document root and the coming soon page still loads. Server Admin.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n34",
+      "product": "Hosting",
+      "symptom": "Mail to a recipient is rejected for the sending server's poor reputation, often with a 554",
+      "probe": [
+        "Is it one recipient or every recipient?",
+        "Does the bounce mention reputation or the sending server?"
+      ],
+      "checks": [
+        "A recorded bounce from a remote server said access was rejected because of the sending MTA's poor reputation.",
+        "The fix in the notes was a missing SPF record. In cPanel open Email Deliverability, Manage for the domain, and add the SPF record shown there.",
+        "DNS changes in the notes take about 3-4 hours to propagate. Do not promise instant delivery."
+      ],
+      "fix": "Add the SPF record from cPanel Email Deliverability and ask them to retry after a few hours.",
+      "escalate": "SPF is already valid and the same 554 continues after propagation. Server Admin.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n35",
+      "product": "Hosting",
+      "symptom": "Client cannot connect to the mail server to send or receive",
+      "probe": [
+        "Does webmail work for the same mailbox?",
+        "What is the exact error in the mail app?",
+        "Are they using the full email address as the username?"
+      ],
+      "checks": [
+        "Send a test to the mailbox and see if it arrives.",
+        "Check the domain has a valid MX record, and that the account is not out of disk space or on a server with a load problem.",
+        "Non-SSL example in the notes: full email address as the username, incoming 110 for POP or 143 for IMAP, outgoing 25, incoming and outgoing server mail.usersdomain.com (their own domain, not a shared example), SMTP authentication on, SSL off.",
+        "If it continues, collect the email address, a screenshot of the error, any bounce, screenshots of the mail-client settings, and the public IP, in case the IP is blocked."
+      ],
+      "fix": "Correct the username, server, and authentication, then retest from webmail and from the app.",
+      "escalate": "Webmail works, MX is valid, quota is fine, and the app still cannot connect with those settings. Server Admin, with the screenshots and public IP.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n36",
+      "product": "Billing",
+      "symptom": "Client cannot sign in to ClientZone or recover the account",
+      "probe": [
+        "Can they receive an OTP on the number or email currently on the account?",
+        "Is there an outstanding balance?"
+      ],
+      "checks": [
+        "The notes say: update the contact details first, set the OTP method in ClientZone, then reset the password.",
+        "Any outstanding balance must be settled.",
+        "Help Centre content changes go to selfhelp@afrihost.com. That address is for the help content, not for the client's password."
+      ],
+      "fix": "Confirm the contact details and the OTP method, settle any balance the reset is blocked on, then send the password reset.",
+      "escalate": "The contact details are correct and the OTP still never arrives.",
+      "source": "TrainingNotesv2.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    },
+    {
+      "id": "n37",
+      "product": "Hosting",
+      "symptom": "Mail bounce mentions POP3 connection broken while authenticating",
+      "probe": [
+        "Is the failure a person's mailbox, or an automated bounce mailbox?",
+        "Which username and mail server is the tool using?"
+      ],
+      "checks": [
+        "Hosting.pdf records: Can not authenticate to POP3 server, POP3 connection broken in response.",
+        "The fix was to check the username, password, mail server, and any extra mail settings, then run the tool's own test before saving.",
+        "The admin URL in that note belongs to one client's tool. Do not send that URL to anyone else."
+      ],
+      "fix": "Check the mailbox username, password, and server in the tool that is collecting the bounce, then use that tool's test button.",
+      "escalate": "The same mailbox works in webmail and the tool still cannot authenticate. Server Admin.",
+      "source": "Hosting.pdf",
+      "date": "2026-11-30",
+      "verified": false
+    }
+  ]
+}
