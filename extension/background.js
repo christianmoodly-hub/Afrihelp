@@ -82,7 +82,8 @@
         })
       });
     } catch (error) {
-      throw new Error('Ollama is not running. Open it on this PC and leave it running.');
+      var reason = error && error.message ? error.message : 'network error';
+      throw new Error('Firefox could not reach Ollama at 127.0.0.1:11434 (' + reason + '). Ollama can still be running. If a VPN or proxy is on, set Firefox’s “No proxy for” list to localhost, 127.0.0.1. If that is already set, quit Ollama from the system tray, run setx OLLAMA_ORIGINS * in Command Prompt, start Ollama again, and reload this sidebar.');
     }
     var body = await response.json().catch(function () { return {}; });
     if (!response.ok) {
