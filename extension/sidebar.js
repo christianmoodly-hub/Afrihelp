@@ -47,10 +47,13 @@
 
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
-    transcript: null, suggesting: false, drafts: [], help: [], localHits: [], noRecord: false,
-    generalNote: '', suggestError: '', needKey: false, apiKey: ''
+    transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
+    modelNote: '', suggestError: '', model: 'llama3.2'
   };
   var S;
+  var contexts = [];
+  var suggestToken = 0;
+  var suggestTimers = {};
 
   function uid() { return Math.random().toString(36).slice(2, 9); }
   function esc(value) {
@@ -141,7 +144,7 @@
   }
 
   function renderNav() {
-    var tabs = [['chats', 'Chats'], ['playbook', 'Playbook'], ['macros', 'Macros'], ['data', 'Data']];
+    var tabs = [['chats', 'Chats'], ['macros', 'Macros'], ['data', 'Data']];
     $('#nav').innerHTML = tabs.map(function (tab) {
       return '<button data-act="view" data-v="' + tab[0] + '" class="' + (ui.view === tab[0] ? 'on' : '') + '">' + tab[1] + '</button>';
     }).join('');
@@ -149,7 +152,7 @@
 
   function transcriptInner() {
     var chat = ui.transcript;
-    if (!chat) return '<p class="muted">Open a WhatsApp Web chat, then press Read chat. The wording stays on screen only. It is not saved.</p>';
+    if (!chat) return '<p class="muted">Open a WhatsApp chat. A new client message drafts a reply here. It stays in this sidebar until you clear the slot.</p>';
     if (!chat.ok) return '<div class="empty">' + esc(chat.reason || 'Could not read the chat.') + '</div>';
     if (!chat.messages.length) return '<p class="muted">This chat has no readable messages yet. If WhatsApp has just updated, refresh the WhatsApp tab and try again.</p>';
     return chat.messages.slice(-12).map(function (message) {
@@ -158,7 +161,7 @@
   }
 
   function suggestionInner() {
-    if (ui.suggesting) return '<div class="card"><h2>Suggestion</h2><p class="muted">Checking your notes and the Help Centre…</p></div>';
+    if (ui.suggesting) return '<div class="card"><h2>Reply</h2><p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p></div>';
     var parts = [];
     if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
     if (ui.localHits.length) {
@@ -171,47 +174,29 @@
         return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
       }).join(''));
     }
-    if (ui.noRecord) parts.push('<div class="empty">No record covers this. Do not send a guessed Afrihost procedure.</div>');
-    if (ui.generalNote) parts.push('<p class="muted">General note, not Afrihost procedure: ' + esc(ui.generalNote) + '</p>');
+    if (ui.noRecord) parts.push('<div class="empty">Your notes and the Help Centre do not cover this. The reply below only buys time. Do not send invented steps.</div>');
+    if (ui.modelNote) parts.push('<p class="muted">' + esc(ui.modelNote) + '</p>');
     ui.drafts.forEach(function (draft, index) {
       parts.push('<div class="draft"><b>' + esc(draft.label || 'Draft') + '</b><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
         (draft.sources && draft.sources.length ? '<p class="src">' + esc(draft.sources.join(' · ')) + '</p>' : '') +
         '<button class="btn small" data-act="copydraft" data-i="' + index + '">Copy</button></div>');
     });
-    if (ui.needKey) parts.push('<p class="muted">Add a Gemini API key under Data and the sidebar will draft the wording. Until then, copy a template when your notes matched.</p>');
     if (!parts.length) return '';
-    return '<div class="card"><h2>Suggestion</h2><p class="muted">Copy it, then paste it into WhatsApp yourself. This sidebar never sends.</p>' + parts.join('') + '</div>';
+    return '<div class="card"><h2>Reply</h2><p class="muted">Copy it, then paste it into WhatsApp. Llama on this PC wrote it. Nothing is sent for you.</p>' + parts.join('') + '</div>';
   }
 
   function renderChats() {
     var chat = S.chats[S.active];
     var slots = S.chats.map(function (item, index) {
-      var marks = score(item);
-      return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + ' · ' + stageName(item.stage) + '</small><span class="t" data-timer="' + index + '"></span><small>QA ' + marks[0] + '/' + marks[1] + '</small></button>';
+      return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + '</small><span class="t" data-timer="' + index + '"></span></button>';
     }).join('');
-    var stageButtons = STAGES.map(function (stage) {
-      return '<button class="stage' + (chat.stage === stage[0] ? ' on' : '') + '" data-act="stage" data-s="' + stage[0] + '">' + stage[1] + '</button>';
-    }).join('');
-    var groups = STAGES.map(function (stage) {
-      var items = S.qa.filter(function (item) { return item.stage === stage[0] && (!item.cancelOnly || chat.cancel); });
-      return '<div class="group' + (chat.stage === stage[0] ? ' current' : '') + '"><h4>' + stage[1] + '</h4>' + items.map(function (item) {
-        return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (chat.checks[item.id] ? ' checked' : '') + '> ' + esc(item.text) + '</label>';
-      }).join('') + '</div>';
-    }).join('');
-    var macros = S.macros.filter(function (macro) { return macro.stage === chat.stage; }).map(function (macro) {
-      return '<div class="macro"><div class="body"><b>' + esc(macro.title) + '</b><span>' + hl(macro.text) + '</span></div><button class="btn small" data-act="copy" data-id="' + macro.id + '">Copy</button></div>';
-    }).join('');
-    var marks = score(chat);
     $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
-      '<div class="card"><h2>This WhatsApp chat</h2><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
-      '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Suggest</button></div></div>' +
+      '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
+      '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
       '<div id="drafts">' + suggestionInner() + '</div>' +
-      '<div class="card"><div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre date)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select><label><input type="checkbox" data-f="cancel"' + (chat.cancel ? ' checked' : '') + '> Cancellation mentioned</label></div>' +
-      '<div class="row"><button class="btn primary" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span><button class="btn danger small" data-act="clear">Clear this chat</button></div>' +
-      '<div class="stages">' + stageButtons + '</div>' + groups + '<p><b>QA self-check: ' + marks[0] + ' / ' + marks[1] + '</b></p>' +
-      '<label class="lbl">Notes (no personal details)</label><textarea data-f="notes" placeholder="Problem in one line, what you checked, what is left">' + esc(chat.notes) + '</textarea></div>' +
-      '<div class="card"><h2>Macros for ' + stageName(chat.stage) + '</h2>' + (macros || '<p class="muted">No macros for this stage.</p>') + '</div>' +
-      '<div class="card"><h2>Playbook</h2><div class="row"><button class="btn" data-act="pbfor">Open playbook' + (chat.product ? ' for ' + esc(chat.product) : '') + '</button></div></div>';
+      '<div class="card"><div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
+      '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
+      '<label class="lbl">Extra context for this chat</label><textarea data-f="notes" placeholder="Optional. What you already checked. No personal details.">' + esc(chat.notes) + '</textarea></div>';
     updateTimers();
   }
 
@@ -276,11 +261,11 @@
   }
 
   function renderData() {
-    $('#app').innerHTML = '<div class="card"><h2>Gemini API key</h2><p class="muted">Used only to draft a reply. The key stays in Firefox on this computer. Chat text is sent to Google with phone numbers and email addresses removed. Paste a key only if you are allowed to.</p><div class="row"><input type="password" class="wide" id="apiKey" placeholder="Gemini API key" value="' + esc(ui.apiKey) + '"><button class="btn primary" data-act="savekey">Save key</button></div></div>' +
+    $('#app').innerHTML = '<div class="card"><h2>Llama on this PC</h2><p>Replies are written by Ollama at 127.0.0.1. The chat is not sent to Google. A short search phrase still goes to the Afrihost Help Centre so the matching article can be used.</p><div class="row"><input type="text" class="wide" id="ollamaModel" value="' + esc(ui.model) + '" placeholder="llama3.2"><button class="btn primary" data-act="savemodel">Save model</button></div><p class="muted">This should match the model you pulled, for example llama3.2. Leave Ollama running.</p></div>' +
       '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Firefox, open about:debugging, choose This Firefox, then Load Temporary Add-on and pick this extension’s manifest.json. Open web.whatsapp.com and press the extension button, or Ctrl+Alt+H.</p><p class="muted">Reload the temporary add-on after Firefox restarts. A temporary add-on is removed when Firefox closes.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
-      '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript and the API key are not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
-      '<div class="card"><h2>Rules for this tool</h2><ul><li>Never type client names, numbers, emails, IDs or account details into the notes.</li><li>It suggests and reminds. You decide, and you send the messages yourself.</li><li>Every playbook entry should have a source and a date. If nothing matches, the answer is “no record”.</li></ul></div>';
+      '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
+      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>If your notes and the Help Centre do not cover the problem, the reply is only a holding message.</li></ul></div>';
   }
 
   function render() {
@@ -311,33 +296,96 @@
   }
   setInterval(updateTimers, 1000);
 
-  function applyTranscript(chat, infer) {
+  function emptyContext() {
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '' };
+  }
+  function ensureContexts() {
+    while (contexts.length < 5) contexts.push(emptyContext());
+  }
+  function saveContext() {
+    ensureContexts();
+    var previous = contexts[S.active] || emptyContext();
+    contexts[S.active] = {
+      transcript: ui.transcript,
+      drafts: ui.drafts,
+      help: ui.help,
+      localHits: ui.localHits,
+      suggestError: ui.suggestError,
+      modelNote: ui.modelNote,
+      noRecord: ui.noRecord,
+      suggesting: ui.suggesting,
+      suggestStatus: ui.suggestStatus,
+      chatTitle: previous.chatTitle || ''
+    };
+  }
+  function loadContext(index) {
+    ensureContexts();
+    var ctx = contexts[index] || emptyContext();
+    ui.transcript = ctx.transcript;
+    ui.drafts = ctx.drafts || [];
+    ui.help = ctx.help || [];
+    ui.localHits = ctx.localHits || [];
+    ui.suggestError = ctx.suggestError || '';
+    ui.modelNote = ctx.modelNote || '';
+    ui.noRecord = !!ctx.noRecord;
+    ui.suggesting = !!ctx.suggesting;
+    ui.suggestStatus = ctx.suggestStatus || '';
+  }
+  function slotFor(chat) {
+    ensureContexts();
+    var title = chat && chat.ok && chat.title ? chat.title : '';
+    if (title) {
+      for (var i = 0; i < contexts.length; i++) {
+        if (contexts[i].chatTitle === title) return i;
+      }
+    }
+    return S.active;
+  }
+  function scheduleSuggest(index) {
+    clearTimeout(suggestTimers[index]);
+    suggestTimers[index] = setTimeout(function () {
+      if (S.active !== index) return;
+      var last = ui.transcript && ui.transcript.messages && ui.transcript.messages[ui.transcript.messages.length - 1];
+      if (!last || last.from !== 'client') return;
+      runSuggest();
+    }, 800);
+  }
+
+  function applyTranscript(chat) {
+    if (!S) return;
+    var slot = slotFor(chat);
+    var switched = slot !== S.active;
+    if (switched) {
+      saveContext();
+      S.active = slot;
+      loadContext();
+      save();
+    }
+    if (chat && chat.ok && chat.title) contexts[slot].chatTitle = chat.title;
     ui.transcript = chat;
-    var current = S.chats[S.active];
+    var current = S.chats[slot];
     var changed = false;
-    if (infer && chat && chat.ok && current && !current.product) {
+    if (chat && chat.ok && current && !current.product) {
       var guessed = guessProduct(chat);
       if (guessed) {
         current.product = guessed;
         changed = true;
       }
     }
-    if (infer && chat && chat.ok && current && !current.cancel) {
+    if (chat && chat.ok && current && !current.cancel) {
       var blob = (chat.messages || []).map(function (message) { return message.text; }).join(' ');
-      if (/\bcancel/i.test(blob)) {
-        current.cancel = true;
-        changed = true;
-        toast('Cancellation mentioned. The retention item is on.');
-      }
+      if (/\bcancel/i.test(blob)) current.cancel = true;
     }
     if (changed) save();
+    saveContext();
+    var last = chat && chat.messages && chat.messages[chat.messages.length - 1];
+    if (chat && chat.ok && last && last.from === 'client') scheduleSuggest(slot);
     if (ui.view !== 'chats') return;
-    if (changed) {
-      render();
-      return;
+    if (switched || changed) render();
+    else {
+      var box = document.getElementById('transcript');
+      if (box) box.innerHTML = transcriptInner();
     }
-    var box = document.getElementById('transcript');
-    if (box) box.innerHTML = transcriptInner();
   }
 
   async function readChat() {
@@ -349,35 +397,37 @@
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
       var chat = await browserApi.tabs.sendMessage(tab.id, { type: 'read-chat' });
-      applyTranscript(chat || { ok: false, reason: 'WhatsApp did not answer. Refresh the WhatsApp tab.' }, true);
+      applyTranscript(chat || { ok: false, reason: 'WhatsApp did not answer. Refresh the WhatsApp tab.' });
     } catch (error) {
       applyTranscript({ ok: false, reason: 'Refresh the WhatsApp tab so the reader can attach, then press Read chat again.' });
     }
   }
 
+  function showDrafts() {
+    saveContext();
+    if (ui.view !== 'chats') return;
+    var target = document.getElementById('drafts');
+    if (target) target.innerHTML = suggestionInner();
+    else render();
+  }
+
   async function runSuggest() {
-    var chat = S.chats[S.active];
+    var slot = S.active;
+    var token = ++suggestToken;
+    var chat = S.chats[slot];
     var text = chatText();
     if (!text && !(chat.notes || '').trim()) {
-      toast('Read the chat or add a note first');
+      toast('Open a WhatsApp chat first');
       return;
     }
     ui.suggesting = true;
+    ui.suggestStatus = 'Llama is writing a reply from this chat…';
     ui.suggestError = '';
+    ui.modelNote = '';
     ui.drafts = [];
-    ui.help = [];
-    ui.noRecord = false;
-    ui.generalNote = '';
-    ui.needKey = false;
     var hits = Afrihelp.searchEntries(S.playbook, text + ' ' + (chat.notes || ''), chat.product);
-    ui.localHits = hits.filter(function (hit) { return hit.score >= 2; }).slice(0, 4);
-    if (ui.view === 'chats') {
-      var slot = document.getElementById('drafts');
-      if (slot) slot.innerHTML = suggestionInner();
-    }
-    var qa = S.qa.filter(function (item) {
-      return item.stage === chat.stage && (!item.cancelOnly || chat.cancel);
-    }).map(function (item) { return item.text; });
+    ui.localHits = hits.filter(function (hit) { return hit.score >= 2; }).slice(0, 3);
+    showDrafts();
     var response;
     try {
       response = await browserApi.runtime.sendMessage({
@@ -385,51 +435,35 @@
         chat: text,
         notes: chat.notes || '',
         product: chat.product,
-        stage: chat.stage,
         cancel: !!chat.cancel,
-        qa: qa,
-        notesHits: hits.slice(0, 4).map(function (hit) {
+        model: ui.model || 'llama3.2',
+        notesHits: ui.localHits.map(function (hit) {
           return {
             symptom: hit.entry.symptom,
             product: hit.entry.product,
             probe: hit.entry.probe,
-            checks: hit.entry.checks,
             fix: hit.entry.fix,
-            escalate: hit.entry.escalate,
-            source: hit.entry.source,
-            verified: hit.entry.verified,
-            score: hit.score
+            source: hit.entry.source
           };
         })
       });
     } catch (error) {
-      response = { ok: false, error: 'The suggestion service did not answer. Reload the extension.' };
+      response = { ok: false, error: 'Reload the extension, then try again.' };
+    }
+    if (token !== suggestToken || S.active !== slot) return;
+    response = response || { ok: false, error: 'No reply came back.' };
+    ui.help = response.help || [];
+    ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : (response.helpError || '');
+    var covered = ui.localHits.length || ui.help.length;
+    ui.noRecord = !covered;
+    if (response.draft) {
+      var sources = [];
+      ui.localHits.forEach(function (hit) { sources.push(hit.entry.symptom); });
+      ui.help.forEach(function (article) { sources.push(article.title); });
+      ui.drafts = [{ label: covered ? 'Reply' : 'Holding reply', text: response.draft, sources: sources }];
     }
     ui.suggesting = false;
-    response = response || { ok: false, error: 'No response from the suggestion service.' };
-    ui.help = response.help || [];
-    ui.needKey = !!response.needKey;
-    ui.suggestError = response.ok === false ? (response.error || 'Suggestion failed.') : (response.helpError || '');
-    if (response.ok && !response.needKey) {
-      ui.noRecord = !!response.noRecord;
-      ui.generalNote = response.generalNote || '';
-      ui.drafts = response.drafts || [];
-    } else if (ui.localHits.length) {
-      ui.drafts = [{
-        label: 'Template from your notes',
-        text: templateFrom(ui.localHits[0].entry, chat),
-        sources: [ui.localHits[0].entry.source + ' — ' + ui.localHits[0].entry.symptom]
-      }];
-      ui.noRecord = false;
-    } else {
-      ui.noRecord = true;
-      ui.drafts = [];
-    }
-    if (ui.view === 'chats') {
-      var target = document.getElementById('drafts');
-      if (target) target.innerHTML = suggestionInner();
-      else render();
-    }
+    showDrafts();
   }
 
   document.addEventListener('click', function (event) {
@@ -439,18 +473,21 @@
     var id = el.getAttribute('data-id');
     var chat = S.chats[S.active];
     if (action === 'view') { ui.view = el.getAttribute('data-v'); render(); }
-    else if (action === 'pick') { S.active = +el.getAttribute('data-i'); save(); render(); }
+    else if (action === 'pick') {
+      saveContext();
+      S.active = +el.getAttribute('data-i');
+      loadContext();
+      save();
+      render();
+    }
     else if (action === 'stage') { chat.stage = el.getAttribute('data-s'); save(); render(); }
     else if (action === 'wait') { chat.waitingSince = Date.now(); save(); render(); }
     else if (action === 'stopwait') { chat.waitingSince = null; save(); render(); }
     else if (action === 'clear') {
       if (confirm('Clear this chat?')) {
         S.chats[S.active] = freshChat(S.active);
-        ui.transcript = null;
-        ui.drafts = [];
-        ui.help = [];
-        ui.localHits = [];
-        ui.noRecord = false;
+        contexts[S.active] = emptyContext();
+        loadContext();
         save();
         render();
       }
@@ -528,13 +565,16 @@
         var pack = Afrihelp.PACK;
         S = defaults();
         Afrihelp.PACK = pack;
+        contexts = [emptyContext(), emptyContext(), emptyContext(), emptyContext(), emptyContext()];
+        loadContext();
         save();
         render();
       }
-    } else if (action === 'savekey') {
-      ui.apiKey = $('#apiKey').value.trim();
-      browserApi.storage.local.set({ geminiApiKey: ui.apiKey });
-      toast(ui.apiKey ? 'API key saved in this browser' : 'API key removed');
+    } else if (action === 'savemodel') {
+      var field = document.getElementById('ollamaModel');
+      ui.model = (field && field.value.trim()) || 'llama3.2';
+      browserApi.storage.local.set({ ollamaModel: ui.model });
+      toast('Model saved');
     }
   });
 
@@ -594,8 +634,9 @@
     var response = await fetch(browserApi.runtime.getURL('knowledge/pack.json'));
     var pack = await response.json();
     Afrihelp.PACK = pack.entries || [];
-    var stored = await browserApi.storage.local.get(['chatHelper', 'geminiApiKey']);
-    ui.apiKey = stored.geminiApiKey || '';
+    await browserApi.storage.local.remove('geminiApiKey');
+    var stored = await browserApi.storage.local.get(['chatHelper', 'ollamaModel']);
+    ui.model = stored.ollamaModel || 'llama3.2';
     if (stored.chatHelper && stored.chatHelper.chats && stored.chatHelper.playbook && stored.chatHelper.macros && stored.chatHelper.qa) {
       S = stored.chatHelper;
     } else {
@@ -603,6 +644,7 @@
       save();
     }
     render();
+    ensureContexts();
   }
 
   boot().catch(function (error) {

@@ -5,7 +5,6 @@
 
   var browserApi = globalThis.browser || globalThis.chrome;
   var HELP_ENDPOINT = 'https://www-dev-cms.afrihost.com/graphql';
-  var MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 
   browserApi.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (!message || message.type !== 'suggest') return undefined;
@@ -27,39 +26,72 @@
       helpError = error && error.message ? error.message : String(error);
     }
 
-    var stored = await browserApi.storage.local.get('geminiApiKey');
-    var apiKey = String(stored.geminiApiKey || '').trim();
-    if (!apiKey) {
-      return { ok: true, needKey: true, help: help, helpError: helpError, query: query };
-    }
-
-    var prompt = buildPrompt(message, chat, notes, help);
-    var generated;
+    var model = String(message.model || 'llama3.2').trim() || 'llama3.2';
+    var draft = '';
+    var draftError = '';
     try {
-      generated = await callGemini(apiKey, prompt);
+      draft = Afrihelp.redact(await callOllama(model, replyPrompt(message, chat, notes, help)));
     } catch (error) {
-      return {
-        ok: false,
-        error: error && error.message ? error.message : String(error),
-        help: help,
-        helpError: helpError
-      };
+      draftError = error && error.message ? error.message : String(error);
     }
+    return { ok: !draftError, draft: draft, error: draftError, help: help, helpError: helpError, query: query };
+  }
 
-    var parsed = parseModel(generated);
-    parsed.drafts = (parsed.drafts || []).map(function (draft) {
-      return {
-        label: draft.label || 'Draft',
-        text: Afrihelp.redact(draft.text || ''),
-        sources: draft.sources || []
-      };
-    }).filter(function (draft) { return draft.text; });
-    parsed.generalNote = Afrihelp.redact(parsed.generalNote || '');
-    parsed.ok = true;
-    parsed.help = help;
-    parsed.helpError = helpError;
-    parsed.query = query;
-    return parsed;
+  function replyPrompt(message, chat, notes, help) {
+    var hits = (message.notesHits || []).slice(0, 3).map(function (hit) {
+      return hit.product + ': ' + hit.symptom + '\nAsk: ' + ((hit.probe || [])[0] || '') + '\nFix: ' + (hit.fix || '') + '\nSource: ' + (hit.source || '');
+    }).join('\n\n');
+    var articles = (help || []).slice(0, 2).map(function (article) {
+      return article.title + ' (' + article.url + ')\n' + String(article.excerpt || article.snippet || '').slice(0, 900);
+    }).join('\n\n');
+    return [
+      'Write the next WhatsApp reply for an Afrihost support agent to copy.',
+      'Use only the notes and Help Centre excerpts for fees, dates, and technical steps.',
+      'If those facts do not answer the client, say you are checking and ask one useful question. Do not invent a procedure.',
+      'Sound warm and brief. South African English. No markdown.',
+      'Do not include real names, phone numbers, or account numbers. Use [brackets] for anything the agent must fill in.',
+      message.cancel ? 'The client mentioned cancellation. Ask why before agreeing to cancel.' : '',
+      '',
+      'Product: ' + (message.product || 'unknown'),
+      'Agent notes: ' + (notes || '(none)'),
+      '',
+      'Chat:',
+      chat || '(no messages)',
+      '',
+      'Notes:',
+      hits || '(no matching note)',
+      '',
+      'Help Centre:',
+      articles || '(no article)'
+    ].filter(function (line) { return line !== ''; }).join('\n');
+  }
+
+  async function callOllama(model, prompt) {
+    var response;
+    try {
+      response = await fetch('http://127.0.0.1:11434/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: model,
+          stream: false,
+          messages: [
+            { role: 'system', content: 'You draft one WhatsApp message. Reply with the message only.' },
+            { role: 'user', content: prompt }
+          ]
+        })
+      });
+    } catch (error) {
+      throw new Error('Ollama is not running. Open it on this PC and leave it running.');
+    }
+    var body = await response.json().catch(function () { return {}; });
+    if (!response.ok) {
+      var detail = body.error || ('Ollama failed (' + response.status + ').');
+      throw new Error(typeof detail === 'string' ? detail : 'Ollama failed (' + response.status + ').');
+    }
+    var text = body.message && body.message.content;
+    if (!text) throw new Error('Ollama returned an empty reply.');
+    return String(text).trim();
   }
 
   async function searchHelp(query) {
@@ -131,90 +163,4 @@
       .trim();
   }
 
-  function buildPrompt(message, chat, notes, help) {
-    var hits = message.notesHits || [];
-    return [
-      'You draft WhatsApp replies for an Afrihost first-line support agent.',
-      'The agent copies the text and sends it themselves. You do not send anything.',
-      'Use only the training notes and Help Centre excerpts for Afrihost procedure, fees, dates, and technical steps.',
-      'If those sources do not answer the client, set noRecord to true. Do not invent a procedure.',
-      'When noRecord is true, the draft may only apologise, ask one clarifying question, and say you are checking. sources must be an empty array.',
-      'generalNote is optional and only used when noRecord is true. One or two sentences of general troubleshooting. It must not sound like Afrihost policy. Leave it as an empty string when noRecord is false.',
-      'Write for the stage given. Opening: empathy and one clear question, no fix yet. Troubleshooting: the next question or the sourced fix, not a long list. Closing: offer further assistance and a short pleasantry.',
-      'If cancellation is mentioned, ask why and whether you can put it right before you agree to cancel.',
-      'Never include real names, phone numbers, emails, or account numbers. Use [name], [product], [problem], and other [brackets] for anything the agent must fill in.',
-      'South African English. Short enough for WhatsApp. No markdown.',
-      'Unverified notes are still usable, but do not state a fee or a time limit more strongly than the note does.',
-      'Return only JSON with this shape: {"noRecord":false,"generalNote":"","drafts":[{"label":"Next message","text":"...","sources":["note or article title"]}]}',
-      'Give two drafts when you have a sourced answer: the next message, and a shorter alternative. Give one draft when noRecord is true.',
-      '',
-      'Stage: ' + (message.stage || 'troubleshooting'),
-      'Product: ' + (message.product || 'unknown'),
-      'Cancellation mentioned: ' + (message.cancel ? 'yes' : 'no'),
-      'QA items to satisfy in the wording:',
-      (message.qa || []).map(function (item) { return '- ' + item; }).join('\n') || '- none',
-      '',
-      'Agent notes (already redacted):',
-      notes || '(none)',
-      '',
-      'Chat (already redacted):',
-      chat || '(no chat read yet)',
-      '',
-      'Training notes, best matches first. A low score may be unrelated:',
-      JSON.stringify(hits),
-      '',
-      'Help Centre excerpts:',
-      JSON.stringify((help || []).map(function (article) {
-        return { title: article.title, url: article.url, excerpt: article.excerpt };
-      }))
-    ].join('\n');
-  }
-
-  async function callGemini(apiKey, prompt) {
-    var lastError = 'Gemini did not return a draft.';
-    for (var i = 0; i < MODELS.length; i++) {
-      var response = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/' + MODELS[i] + ':generateContent?key=' + encodeURIComponent(apiKey),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
-          })
-        }
-      );
-      var body = await response.json().catch(function () { return {}; });
-      if (response.status === 404) {
-        lastError = 'Model ' + MODELS[i] + ' is not available on this key.';
-        continue;
-      }
-      if (!response.ok) {
-        var message = body.error && body.error.message ? body.error.message : ('Gemini request failed (' + response.status + ').');
-        throw new Error(message);
-      }
-      var parts = body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts;
-      var text = (parts || []).map(function (part) { return part.text || ''; }).join('');
-      if (text) return text;
-      var reason = body.candidates && body.candidates[0] && body.candidates[0].finishReason;
-      lastError = reason ? ('Gemini returned no text (' + reason + ').') : 'Gemini returned no text.';
-    }
-    throw new Error(lastError);
-  }
-
-  function parseModel(text) {
-    var cleaned = String(text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/, '');
-    var start = cleaned.indexOf('{');
-    var end = cleaned.lastIndexOf('}');
-    if (start === -1 || end === -1) {
-      return { noRecord: false, generalNote: '', drafts: [{ label: 'Draft', text: cleaned, sources: [] }] };
-    }
-    try {
-      var parsed = JSON.parse(cleaned.slice(start, end + 1));
-      if (!parsed.drafts) parsed.drafts = [];
-      return parsed;
-    } catch (error) {
-      return { noRecord: false, generalNote: '', drafts: [{ label: 'Draft', text: cleaned, sources: [] }] };
-    }
-  }
 })();

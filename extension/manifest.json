@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Afrihelp Chat Helper",
-  "version": "1.0.0",
-  "description": "Suggests WhatsApp replies from your Afrihost notes and the Help Centre. You copy the text. It never sends a message.",
+  "version": "1.2.0",
+  "description": "Drafts WhatsApp replies with Llama running on this PC. You copy the text. It never sends a message.",
   "browser_specific_settings": {
     "gecko": {
       "id": "chat-helper@afrihelp.local",
@@ -28,7 +28,8 @@
     "https://web.whatsapp.com/*",
     "https://help.afrihost.com/*",
     "https://www-dev-cms.afrihost.com/*",
-    "https://generativelanguage.googleapis.com/*"
+    "http://127.0.0.1:11434/*",
+    "http://localhost:11434/*"
   ],
   "background": {
     "scripts": ["lib/redact.js", "lib/search.js", "background.js"]
