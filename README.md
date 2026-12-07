@@ -1,0 +1,36 @@
+# Afrihelp Chat Helper
+
+A Chrome side panel (also loads in Edge) that drafts WhatsApp replies with Ollama on this PC. You copy the text. It never sends a message.
+
+The extension folder to load is `extension/`.
+
+## Install
+
+1. Install Ollama from [ollama.com](https://ollama.com) and leave it running.
+2. Pull a model, for example:
+
+   ```text
+   ollama pull llama3.2
+   ```
+
+3. Let the extension talk to Ollama. Set a **user** environment variable, then quit Ollama from the system tray and start it again:
+
+   ```text
+   OLLAMA_ORIGINS=chrome-extension://*
+   ```
+
+   On Windows: Start, search for “environment variables”, choose “Edit environment variables for your account”, add `OLLAMA_ORIGINS` with value `chrome-extension://*`. Edge uses the same `chrome-extension://` origin.
+
+4. Open `chrome://extensions` (or `edge://extensions`). Turn on **Developer mode**. Click **Load unpacked** and choose the `extension` folder.
+5. Open [WhatsApp Web](https://web.whatsapp.com). Click the Chat Helper toolbar icon, or press `Ctrl+Alt+H`.
+6. Open the side panel’s **Data** tab and click **Connection check**. Green means Ollama answered and lists the installed models. Red means it is not reachable, or it returned 403 and the environment variable still needs a restart of Ollama.
+
+If `Ctrl+Alt+H` does nothing, open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and assign **Open the Chat Helper side panel**.
+
+## Settings
+
+On the Data tab: model name, context size (`num_ctx`, default 4096), temperature (default 0.3), and how long Ollama keeps the model loaded (`keep_alive`, default `30m`). These are stored in `chrome.storage.local` and sent with every reply.
+
+## What stays on this PC
+
+Chat text is sent only to Ollama at `127.0.0.1:11434`. Help Centre and Afrihost website lookups go to `*.afrihost.com`. Nothing else is called.

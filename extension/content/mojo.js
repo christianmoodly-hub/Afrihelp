@@ -1,5 +1,4 @@
 (function () {
-  var browserApi = globalThis.browser || globalThis.chrome;
 
   function clean(cell) {
     if (!cell) return '';
@@ -55,7 +54,7 @@
     return { ok: true, count: Math.min(lines.length, 40), text: lines.slice(0, 40).join('\n') };
   }
 
-  browserApi.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (!message || message.type !== 'read-mojo') return undefined;
     sendResponse(readProducts());
     return undefined;

@@ -1,0 +1,6 @@
+# Internal training notes. Keep the files on disk; do not track them.
+Resources/
+
+# Local debug dumps from the side panel.
+debug-dumps/
+*.debug.json

@@ -1,5 +1,4 @@
 (function () {
-  var browserApi = globalThis.browser || globalThis.chrome;
   var lastSignature = '';
 
   function textOf(node) {
@@ -66,7 +65,7 @@
     };
   }
 
-  browserApi.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (!message || message.type !== 'read-chat') return undefined;
     sendResponse(readChat());
     return undefined;
@@ -79,6 +78,6 @@
     var signature = chat.messages.length + '|' + (last ? last.from + ':' + last.text : '') + '|' + chat.title;
     if (signature === lastSignature) return;
     lastSignature = signature;
-    browserApi.runtime.sendMessage({ type: 'chat-updated', chat: chat }).catch(function () {});
+    chrome.runtime.sendMessage({ type: 'chat-updated', chat: chat }).catch(function () {});
   }, 2000);
 })();

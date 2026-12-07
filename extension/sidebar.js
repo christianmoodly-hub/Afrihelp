@@ -1,6 +1,7 @@
 (function () {
   'use strict';
-  var browserApi = globalThis.browser || globalThis.chrome;
+  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m' };
+  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive };
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
   var GUESSES = [
@@ -48,7 +49,7 @@
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
-    modelNote: '', suggestError: '', model: 'llama3.2', mojoSummary: ''
+    modelNote: '', suggestError: '', mojoSummary: '', connection: null
   };
   var S;
   var contexts = [];
@@ -83,7 +84,40 @@
   }
 
   function save() {
-    browserApi.storage.local.set({ chatHelper: S });
+    chrome.storage.local.set({ chatHelper: S });
+  }
+
+  function normaliseSettings(raw) {
+    raw = raw || {};
+    var model = String(raw.model || '').trim() || DEFAULT_SETTINGS.model;
+    var numCtx = parseInt(raw.num_ctx, 10);
+    if (!isFinite(numCtx)) numCtx = DEFAULT_SETTINGS.num_ctx;
+    if (numCtx < 512) numCtx = 512;
+    if (numCtx > 32768) numCtx = 32768;
+    var temperature = raw.temperature === '' || raw.temperature == null ? DEFAULT_SETTINGS.temperature : Number(raw.temperature);
+    if (!isFinite(temperature)) temperature = DEFAULT_SETTINGS.temperature;
+    if (temperature < 0) temperature = 0;
+    if (temperature > 2) temperature = 2;
+    var keepAlive = String(raw.keep_alive || '').trim() || DEFAULT_SETTINGS.keep_alive;
+    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive };
+  }
+
+  function readSettingsForm() {
+    var modelField = document.getElementById('ollamaModel');
+    var ctxField = document.getElementById('ollamaCtx');
+    var tempField = document.getElementById('ollamaTemp');
+    var keepField = document.getElementById('ollamaKeep');
+    return normaliseSettings({
+      model: modelField ? modelField.value : settings.model,
+      num_ctx: ctxField ? ctxField.value : settings.num_ctx,
+      temperature: tempField ? tempField.value : settings.temperature,
+      keep_alive: keepField ? keepField.value : settings.keep_alive
+    });
+  }
+
+  function persistSettings() {
+    chrome.storage.local.set({ afrihelpSettings: settings });
+    chrome.storage.local.remove('ollamaModel');
   }
 
   function toast(message) {
@@ -262,9 +296,27 @@
       }).join('') || '<p class="muted">No macros here yet.</p>') + '</div>';
   }
 
+  function connectionHtml() {
+    var report = ui.connection;
+    if (!report) return '';
+    if (report.pending) return '<p class="muted">' + esc(report.message) + '</p>';
+    if (!report.ok) return '<div class="status-bad">' + esc(report.message) + '</div>';
+    var modelLine = report.modelFound
+      ? '<p>Selected model <b>' + esc(report.selected) + '</b> is installed.</p>'
+      : '<p class="warnline">Selected model <b>' + esc(report.selected) + '</b> is not installed. Run ollama pull ' + esc(report.selected) + '.</p>';
+    return '<div class="status-ok"><b>Ollama is running.</b><p>Installed models: ' + esc(report.models.length ? report.models.join(', ') : '(none listed)') + '</p>' + modelLine + '</div>';
+  }
+
   function renderData() {
-    $('#app').innerHTML = '<div class="card"><h2>Llama on this PC</h2><p>Replies are written by Ollama at 127.0.0.1. The chat is not sent to Google. A short search phrase still goes to the Afrihost Help Centre so the matching article can be used.</p><div class="row"><input type="text" class="wide" id="ollamaModel" value="' + esc(ui.model) + '" placeholder="llama3.2"><button class="btn primary" data-act="savemodel">Save model</button></div><p class="muted">This should match the model you pulled, for example llama3.2. Leave Ollama running.</p></div>' +
-      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Firefox, open about:debugging, choose This Firefox, then Load Temporary Add-on and pick this extension’s manifest.json. Open web.whatsapp.com and press the extension button, or Ctrl+Alt+H.</p><p class="muted">Reload the temporary add-on after Firefox restarts. A temporary add-on is removed when Firefox closes.</p></div>' +
+    $('#app').innerHTML = '<div class="card"><h2>Llama on this PC</h2><p>Replies are written by Ollama at 127.0.0.1. The chat is not sent to a cloud model. A short search phrase still goes to the Afrihost Help Centre so the matching article can be used.</p>' +
+      '<label class="lbl">Model name</label><input type="text" class="wide" id="ollamaModel" value="' + esc(settings.model) + '" placeholder="llama3.2">' +
+      '<div class="row"><label>Context size <input type="number" min="512" max="32768" id="ollamaCtx" value="' + settings.num_ctx + '" style="width:90px"></label>' +
+      '<label>Temperature <input type="number" min="0" max="2" step="0.1" id="ollamaTemp" value="' + settings.temperature + '" style="width:80px"></label>' +
+      '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
+      '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
+      '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
+      '<p class="muted">Context size, temperature, and keep-alive are sent to Ollama with every reply. Leave Ollama running.</p></div>' +
+      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Alt+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
       '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Notes are background. The reply asks for the client’s ID number before troubleshooting.</li><li>An open Mojo All Products page is read for product name, category, and status. Account numbers, SIM numbers, and email addresses are left out.</li></ul></div>';
@@ -397,14 +449,14 @@
   }
 
   async function readChat() {
-    var tabs = await browserApi.tabs.query({ url: 'https://web.whatsapp.com/*' });
+    var tabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
     if (!tabs.length) {
-      applyTranscript({ ok: false, reason: 'Open web.whatsapp.com in this Firefox window first.' });
+      applyTranscript({ ok: false, reason: 'Open web.whatsapp.com in this window first.' });
       return;
     }
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
-      var chat = await browserApi.tabs.sendMessage(tab.id, { type: 'read-chat' });
+      var chat = await chrome.tabs.sendMessage(tab.id, { type: 'read-chat' });
       applyTranscript(chat || { ok: false, reason: 'WhatsApp did not answer. Refresh the WhatsApp tab.' });
     } catch (error) {
       applyTranscript({ ok: false, reason: 'Refresh the WhatsApp tab so the reader can attach, then press Read chat again.' });
@@ -422,14 +474,14 @@
   async function readMojo() {
     var tabs;
     try {
-      tabs = await browserApi.tabs.query({ url: 'https://mojo.afrihost.com/*' });
+      tabs = await chrome.tabs.query({ url: 'https://mojo.afrihost.com/*' });
     } catch (error) {
       return { text: '', summary: '' };
     }
     if (!tabs.length) return { text: '', summary: '' };
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
-      var result = await browserApi.tabs.sendMessage(tab.id, { type: 'read-mojo' });
+      var result = await chrome.tabs.sendMessage(tab.id, { type: 'read-mojo' });
       if (!result || !result.ok) return { text: '', summary: (result && result.reason) || 'Refresh the Mojo tab, then press Reply again.' };
       return { text: result.text || '', summary: 'Mojo: ' + result.count + (result.count === 1 ? ' product read.' : ' products read.') };
     } catch (error) {
@@ -459,17 +511,19 @@
     showDrafts();
     var response;
     try {
-      response = await browserApi.runtime.sendMessage({
-        type: 'suggest',
+      response = await Afrihelp.suggest({
         chat: text,
         notes: chat.notes || '',
         product: chat.product,
         cancel: !!chat.cancel,
-        model: ui.model || 'llama3.2',
+        model: settings.model,
+        num_ctx: settings.num_ctx,
+        temperature: settings.temperature,
+        keep_alive: settings.keep_alive,
         crm: mojo.text || ''
       });
     } catch (error) {
-      response = { ok: false, error: 'Reload the extension, then try again.' };
+      response = { ok: false, error: error && error.message ? error.message : 'The draft could not be written.' };
     }
     if (token !== suggestToken || S.active !== slot) return;
     response = response || { ok: false, error: 'No reply came back.' };
@@ -587,11 +641,26 @@
         save();
         render();
       }
-    } else if (action === 'savemodel') {
-      var field = document.getElementById('ollamaModel');
-      ui.model = (field && field.value.trim()) || 'llama3.2';
-      browserApi.storage.local.set({ ollamaModel: ui.model });
-      toast('Model saved');
+    } else if (action === 'savesettings') {
+      settings = readSettingsForm();
+      persistSettings();
+      toast('Settings saved');
+      renderData();
+    } else if (action === 'checkollama') {
+      settings = readSettingsForm();
+      persistSettings();
+      ui.connection = { pending: true, message: 'Checking Ollama…' };
+      var statusNode = document.getElementById('ollamaStatus');
+      if (statusNode) statusNode.innerHTML = connectionHtml();
+      Afrihelp.checkOllama(settings).then(function (report) {
+        ui.connection = report;
+        var node = document.getElementById('ollamaStatus');
+        if (node) node.innerHTML = connectionHtml();
+      }).catch(function (error) {
+        ui.connection = { ok: false, message: error && error.message ? error.message : 'Connection check failed.' };
+        var node = document.getElementById('ollamaStatus');
+        if (node) node.innerHTML = connectionHtml();
+      });
     }
   });
 
@@ -641,19 +710,21 @@
     }
   });
 
-  browserApi.runtime.onMessage.addListener(function (message) {
+  chrome.runtime.onMessage.addListener(function (message) {
     if (!message || message.type !== 'chat-updated' || !S) return undefined;
     applyTranscript(message.chat);
     return undefined;
   });
 
   async function boot() {
-    var response = await fetch(browserApi.runtime.getURL('knowledge/pack.json'));
+    var response = await fetch(chrome.runtime.getURL('knowledge/pack.json'));
     var pack = await response.json();
     Afrihelp.PACK = pack.entries || [];
-    await browserApi.storage.local.remove('geminiApiKey');
-    var stored = await browserApi.storage.local.get(['chatHelper', 'ollamaModel']);
-    ui.model = stored.ollamaModel || 'llama3.2';
+    await chrome.storage.local.remove('geminiApiKey');
+    var stored = await chrome.storage.local.get(['chatHelper', 'ollamaModel', 'afrihelpSettings']);
+    var rawSettings = stored.afrihelpSettings || {};
+    if (!rawSettings.model && stored.ollamaModel) rawSettings.model = stored.ollamaModel;
+    settings = normaliseSettings(rawSettings);
     if (stored.chatHelper && stored.chatHelper.chats && stored.chatHelper.playbook && stored.chatHelper.macros && stored.chatHelper.qa) {
       S = stored.chatHelper;
     } else {

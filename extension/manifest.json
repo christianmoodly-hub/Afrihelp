@@ -1,40 +1,31 @@
 {
   "manifest_version": 3,
   "name": "Afrihelp Chat Helper",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Drafts WhatsApp replies with Llama running on this PC. You copy the text. It never sends a message.",
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "chat-helper@afrihelp.local",
-      "strict_min_version": "140.0",
-      "data_collection_permissions": {
-        "required": ["personalCommunications", "websiteContent"]
-      }
-    },
-    "gecko_android": {
-      "strict_min_version": "142.0"
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Chat Helper",
+    "default_icon": {
+      "48": "icons/icon.png"
     }
   },
-  "sidebar_action": {
-    "default_title": "Chat Helper",
-    "default_panel": "sidebar.html",
-    "default_icon": "icons/icon.png"
+  "side_panel": {
+    "default_path": "sidebar.html"
   },
   "icons": {
     "48": "icons/icon.png"
   },
-  "permissions": ["storage", "tabs", "webRequest", "webRequestBlocking"],
+  "permissions": ["sidePanel", "storage", "tabs"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://mojo.afrihost.com/*",
-    "https://help.afrihost.com/*",
-    "https://www.afrihost.com/*",
-    "https://www-dev-cms.afrihost.com/*",
+    "https://*.afrihost.com/*",
     "http://127.0.0.1:11434/*",
     "http://localhost:11434/*"
   ],
   "background": {
-    "scripts": ["lib/redact.js", "lib/search.js", "background.js"]
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -49,11 +40,11 @@
     }
   ],
   "commands": {
-    "_execute_sidebar_action": {
+    "open-side-panel": {
       "suggested_key": {
         "default": "Ctrl+Alt+H"
       },
-      "description": "Open the Chat Helper sidebar"
+      "description": "Open the Chat Helper side panel"
     }
   }
 }
