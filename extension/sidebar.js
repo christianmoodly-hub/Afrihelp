@@ -48,7 +48,7 @@
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
-    modelNote: '', suggestError: '', model: 'llama3.2'
+    modelNote: '', suggestError: '', model: 'llama3.2', mojoSummary: ''
   };
   var S;
   var contexts = [];
@@ -164,18 +164,20 @@
     if (ui.suggesting) return '<div class="card"><h2>Reply</h2><p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p></div>';
     var parts = [];
     if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
-    if (ui.localHits.length) {
-      parts.push('<h3>Notes matched</h3>' + ui.localHits.map(function (hit) {
-        return '<p class="src">' + esc(hit.entry.product) + ' · ' + esc(hit.entry.symptom) + (hit.entry.verified ? '' : ' · needs verification') + '</p>';
-      }).join(''));
-    }
-    if (ui.help.length) {
-      parts.push('<h3>Help Centre</h3>' + ui.help.map(function (article) {
+    var helpArticles = ui.help.filter(function (article) { return article.url.indexOf('help.afrihost.com') !== -1; });
+    var sitePages = ui.help.filter(function (article) { return article.url.indexOf('www.afrihost.com') !== -1; });
+    if (helpArticles.length) {
+      parts.push('<h3>Help Centre</h3>' + helpArticles.map(function (article) {
         return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
       }).join(''));
     }
-    if (ui.noRecord) parts.push('<div class="empty">Your notes and the Help Centre do not cover this. The reply below only buys time. Do not send invented steps.</div>');
+    if (sitePages.length) {
+      parts.push('<h3>Afrihost website</h3>' + sitePages.map(function (article) {
+        return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
+      }).join(''));
+    }
     if (ui.modelNote) parts.push('<p class="muted">' + esc(ui.modelNote) + '</p>');
+    if (ui.mojoSummary) parts.push('<p class="muted">' + esc(ui.mojoSummary) + '</p>');
     ui.drafts.forEach(function (draft, index) {
       parts.push('<div class="draft"><b>' + esc(draft.label || 'Draft') + '</b><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
         (draft.sources && draft.sources.length ? '<p class="src">' + esc(draft.sources.join(' · ')) + '</p>' : '') +
@@ -196,7 +198,7 @@
       '<div id="drafts">' + suggestionInner() + '</div>' +
       '<div class="card"><div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
       '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
-      '<label class="lbl">Extra context for this chat</label><textarea data-f="notes" placeholder="Optional. What you already checked. No personal details.">' + esc(chat.notes) + '</textarea></div>';
+      '<label class="lbl">Extra context for this chat</label><textarea data-f="notes" placeholder="Tell the agent what this reply must do. No personal details.">' + esc(chat.notes) + '</textarea></div>';
     updateTimers();
   }
 
@@ -265,7 +267,7 @@
       '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Firefox, open about:debugging, choose This Firefox, then Load Temporary Add-on and pick this extension’s manifest.json. Open web.whatsapp.com and press the extension button, or Ctrl+Alt+H.</p><p class="muted">Reload the temporary add-on after Firefox restarts. A temporary add-on is removed when Firefox closes.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
-      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>If your notes and the Help Centre do not cover the problem, the reply is only a holding message.</li></ul></div>';
+      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Notes are background. The reply asks for the client’s ID number before troubleshooting.</li><li>An open Mojo All Products page is read for product name, category, and status. Account numbers, SIM numbers, and email addresses are left out.</li></ul></div>';
   }
 
   function render() {
@@ -297,7 +299,7 @@
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '' };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '' };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -312,6 +314,7 @@
       localHits: ui.localHits,
       suggestError: ui.suggestError,
       modelNote: ui.modelNote,
+      mojoSummary: ui.mojoSummary,
       noRecord: ui.noRecord,
       suggesting: ui.suggesting,
       suggestStatus: ui.suggestStatus,
@@ -327,6 +330,7 @@
     ui.localHits = ctx.localHits || [];
     ui.suggestError = ctx.suggestError || '';
     ui.modelNote = ctx.modelNote || '';
+    ui.mojoSummary = ctx.mojoSummary || '';
     ui.noRecord = !!ctx.noRecord;
     ui.suggesting = !!ctx.suggesting;
     ui.suggestStatus = ctx.suggestStatus || '';
@@ -372,9 +376,13 @@
         changed = true;
       }
     }
-    if (chat && chat.ok && current && !current.cancel) {
-      var blob = (chat.messages || []).map(function (message) { return message.text; }).join(' ');
-      if (/\bcancel/i.test(blob)) current.cancel = true;
+    if (chat && chat.ok && current) {
+      var recentClient = (chat.messages || []).filter(function (message) { return message.from === 'client'; }).slice(-3).map(function (message) { return message.text; }).join(' ');
+      var nextCancel = /\bcancel/i.test(recentClient) && !/\brelocat/i.test(recentClient);
+      if (current.cancel !== nextCancel) {
+        current.cancel = nextCancel;
+        changed = true;
+      }
     }
     if (changed) save();
     saveContext();
@@ -411,6 +419,24 @@
     else render();
   }
 
+  async function readMojo() {
+    var tabs;
+    try {
+      tabs = await browserApi.tabs.query({ url: 'https://mojo.afrihost.com/*' });
+    } catch (error) {
+      return { text: '', summary: '' };
+    }
+    if (!tabs.length) return { text: '', summary: '' };
+    var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
+    try {
+      var result = await browserApi.tabs.sendMessage(tab.id, { type: 'read-mojo' });
+      if (!result || !result.ok) return { text: '', summary: (result && result.reason) || 'Refresh the Mojo tab, then press Reply again.' };
+      return { text: result.text || '', summary: 'Mojo: ' + result.count + (result.count === 1 ? ' product read.' : ' products read.') };
+    } catch (error) {
+      return { text: '', summary: 'Refresh the Mojo tab so the account can be read, then press Reply again.' };
+    }
+  }
+
   async function runSuggest() {
     var slot = S.active;
     var token = ++suggestToken;
@@ -425,8 +451,11 @@
     ui.suggestError = '';
     ui.modelNote = '';
     ui.drafts = [];
-    var hits = Afrihelp.searchEntries(S.playbook, text + ' ' + (chat.notes || ''), chat.product);
-    ui.localHits = hits.filter(function (hit) { return hit.score >= 2; }).slice(0, 3);
+    ui.localHits = [];
+    ui.noRecord = false;
+    var mojo = await readMojo();
+    if (token !== suggestToken || S.active !== slot) return;
+    ui.mojoSummary = mojo.summary || '';
     showDrafts();
     var response;
     try {
@@ -437,15 +466,7 @@
         product: chat.product,
         cancel: !!chat.cancel,
         model: ui.model || 'llama3.2',
-        notesHits: ui.localHits.map(function (hit) {
-          return {
-            symptom: hit.entry.symptom,
-            product: hit.entry.product,
-            probe: hit.entry.probe,
-            fix: hit.entry.fix,
-            source: hit.entry.source
-          };
-        })
+        crm: mojo.text || ''
       });
     } catch (error) {
       response = { ok: false, error: 'Reload the extension, then try again.' };
@@ -453,14 +474,10 @@
     if (token !== suggestToken || S.active !== slot) return;
     response = response || { ok: false, error: 'No reply came back.' };
     ui.help = response.help || [];
-    ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : (response.helpError || '');
-    var covered = ui.localHits.length || ui.help.length;
-    ui.noRecord = !covered;
+    ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     if (response.draft) {
-      var sources = [];
-      ui.localHits.forEach(function (hit) { sources.push(hit.entry.symptom); });
-      ui.help.forEach(function (article) { sources.push(article.title); });
-      ui.drafts = [{ label: covered ? 'Reply' : 'Holding reply', text: response.draft, sources: sources }];
+      var sources = (ui.help || []).map(function (article) { return article.title; });
+      ui.drafts = [{ label: 'Reply', text: response.draft, sources: sources }];
     }
     ui.suggesting = false;
     showDrafts();

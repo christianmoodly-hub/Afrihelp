@@ -5,9 +5,38 @@
   function textOf(node) {
     var selectable = node.querySelector('span.selectable-text');
     if (selectable && selectable.innerText) return selectable.innerText;
-    var copy = node.querySelector('.copyable-text, span.copyable-text');
+    var copy = node.querySelector('span[dir="ltr"], span[dir="rtl"]');
     if (copy && copy.innerText) return copy.innerText;
-    return '';
+    return node.innerText || '';
+  }
+
+  function authorOf(pre) {
+    var match = /\]\s*(.+?):\s*$/.exec(String(pre || '').trim());
+    return match ? match[1].trim() : '';
+  }
+
+  function samePerson(left, right) {
+    var a = String(left || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    var b = String(right || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!a || !b) return false;
+    return a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
+  }
+
+  // The open chat's header is the client. Your own messages use a different
+  // name in WhatsApp ("You", or your profile name), and newer WhatsApp Web
+  // no longer puts message-out on every outgoing bubble.
+  function speaker(node, title) {
+    if (node.closest('.message-out')) return 'you';
+    var idNode = node.closest('[data-id]');
+    var id = idNode ? (idNode.getAttribute('data-id') || '') : '';
+    if (id.indexOf('true_') === 0) return 'you';
+    if (id.indexOf('false_') === 0) return 'client';
+    var preNode = node.closest('[data-pre-plain-text]') || node.querySelector('[data-pre-plain-text]');
+    var author = authorOf(preNode && preNode.getAttribute('data-pre-plain-text'));
+    if (/^you$/i.test(author)) return 'you';
+    if (author && title && samePerson(author, title)) return 'client';
+    if (author && title) return 'you';
+    return node.closest('.message-in') ? 'client' : 'you';
   }
 
   function readChat() {
@@ -16,27 +45,20 @@
     var titleEl = main.querySelector('header span[title]') || main.querySelector('header span[dir="auto"]');
     var title = titleEl ? (titleEl.getAttribute('title') || titleEl.textContent || '') : '';
     var messages = [];
-    var nodes = main.querySelectorAll('div.message-in, div.message-out');
+    var seen = {};
+    var nodes = main.querySelectorAll('[data-pre-plain-text]');
+    if (!nodes.length) nodes = main.querySelectorAll('div.message-in, div.message-out');
     nodes.forEach(function (node) {
+      if (node.closest('footer')) return;
       var raw = textOf(node);
       var text = Afrihelp.redact(raw).replace(/\s+/g, ' ').trim();
       if (!text) return;
-      messages.push({
-        from: node.classList.contains('message-out') ? 'you' : 'client',
-        text: text.slice(0, 800)
-      });
+      var from = speaker(node, title);
+      var key = from + '|' + text;
+      if (seen[key]) return;
+      seen[key] = 1;
+      messages.push({ from: from, text: text.slice(0, 800) });
     });
-    if (!messages.length) {
-      main.querySelectorAll('[data-pre-plain-text]').forEach(function (node) {
-        var pre = node.getAttribute('data-pre-plain-text') || '';
-        var text = Afrihelp.redact(node.innerText || '').replace(/\s+/g, ' ').trim();
-        if (!text) return;
-        messages.push({
-          from: /\bYou:/.test(pre) ? 'you' : 'client',
-          text: text.slice(0, 800)
-        });
-      });
-    }
     return {
       ok: true,
       title: Afrihelp.redact(title).replace(/\s+/g, ' ').trim().slice(0, 80),
