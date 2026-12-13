@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--categoryExtensions=true",
+        "--isolated=true",
+        "--usageStatistics=false",
+        "--performanceCrux=false",
+        "--redactNetworkHeaders=true",
+        "--idleTimeout=10m",
+        "--blockedUrlPattern=https://web.whatsapp.com/*",
+        "--blockedUrlPattern=https://mojo.afrihost.com/*",
+        "--workspace=c:\\Users\\mfune\\OneDrive\\Documents\\Websites\\Afrihelp"
+      ]
+    }
+  }
+}

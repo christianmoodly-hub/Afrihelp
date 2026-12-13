@@ -1,0 +1,16 @@
+---
+description: Personal unpacked Chrome extension. Use the Chrome skills, and keep client chats and CRM data out of the debug browser.
+alwaysApply: true
+---
+
+# Afrihelp Chrome extension
+
+Before changing extension code, read `.cursor/skills/chrome-extensions/SKILL.md`, then the matching note under `.cursor/skills/chrome-extensions/references/extensions/` for the API you are touching (side panel, service worker, declarativeNetRequest, content scripts, messaging, permissions).
+
+When testing the extension in a browser, read `.cursor/skills/chrome-devtools/SKILL.md` and use the `chrome-devtools` MCP server in `.cursor/mcp.json`.
+
+This extension is loaded unpacked for one person. Do not create or update `CHROMEWEBSTORE.md`, a store listing, or a privacy-policy page unless the user asks to publish.
+
+The debug browser is a separate Chrome profile. Do not add `--autoConnect`. Do not enable remote debugging on the Chrome profile used for WhatsApp or Mojo. Do not open `web.whatsapp.com` or `mojo.afrihost.com` in that debug browser. Use it for the side panel, the service worker, and the Ollama connection check. Real WhatsApp and Mojo checks stay with the user.
+
+Long Ollama calls, chat text, and CRM snapshots live in the side panel page, in memory. Do not write chat transcripts or CRM snapshots to `chrome.storage`. The service worker only opens the side panel and relays messages. Persisted data is limited to settings, per-slot status notes, macros, and the playbook.
