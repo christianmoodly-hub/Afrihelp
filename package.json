@@ -1,0 +1,8 @@
+{
+  "name": "afrihelp",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "replay": "node tests/replay.js"
+  }
+}

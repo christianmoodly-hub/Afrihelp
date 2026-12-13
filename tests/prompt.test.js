@@ -1,0 +1,104 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { loadAfrihelp, root } = require('./loadAfrihelp');
+
+const Afrihelp = loadAfrihelp([
+  'extension/lib/redact.js',
+  'extension/lib/chat.js',
+  'extension/lib/prompt.js'
+].map(function (file) { return path.join(root, file); }));
+
+const fixtureDir = path.join(root, 'tests', 'fixtures');
+
+function fixture(name) {
+  return JSON.parse(fs.readFileSync(path.join(fixtureDir, name), 'utf8'));
+}
+
+test('every fixture gets the expected stage and prompt rules', function () {
+  const files = fs.readdirSync(fixtureDir).filter(function (name) { return name.endsWith('.json'); });
+  assert.ok(files.length >= 13);
+  files.forEach(function (name) {
+    const item = fixture(name);
+    const built = Afrihelp.buildPrompt(item);
+    assert.equal(built.stage, item.expectedStage, name);
+    assert.equal(built.system, Afrihelp.SYSTEM_PROMPT, name);
+    (item.expectInPrompt || []).forEach(function (text) {
+      assert.equal(built.user.includes(text), true, name + ' missing: ' + text);
+    });
+    (item.expectNotInPrompt || []).forEach(function (text) {
+      assert.equal(built.user.includes(text), false, name + ' unexpectedly has: ' + text);
+    });
+    if (item.expectThirdParty != null) assert.equal(built.thirdParty, item.expectThirdParty, name);
+    if (item.expectCancel != null) assert.equal(built.cancel, item.expectCancel, name);
+  });
+});
+
+test('the system prompt does not change between stages', function () {
+  const greeting = Afrihelp.buildPrompt({ messages: [{ from: 'client', text: 'Hi' }] });
+  const solving = Afrihelp.buildPrompt({
+    verified: true,
+    messages: [{ from: 'client', text: 'The fibre light is red' }]
+  });
+  assert.equal(greeting.system, solving.system);
+  assert.equal(greeting.stage, 'greeting');
+  assert.equal(solving.stage, 'solving');
+  assert.equal(greeting.user.includes('Ask for their ID number.'), false);
+});
+
+test('a verified chat with no problem stays on verified', function () {
+  const built = Afrihelp.buildPrompt({
+    verified: true,
+    messages: [{ from: 'client', text: 'Hi' }]
+  });
+  assert.equal(built.stage, 'verified');
+  assert.equal(built.user.includes('Do not ask for an ID number'), true);
+});
+
+test('repeated ok messages are both kept', function () {
+  const built = Afrihelp.buildPrompt(fixture('repeated-ok.json'));
+  const lines = built.user.split('\n').filter(function (line) { return line === 'Client: ok'; });
+  assert.equal(lines.length, 2);
+});
+
+test('the same WhatsApp id is not stored twice', function () {
+  const kept = Afrihelp.dedupeMessages([
+    { id: '1', from: 'client', text: 'ok' },
+    { id: '2', from: 'client', text: 'ok' },
+    { id: '1', from: 'client', text: 'ok' }
+  ]);
+  assert.equal(kept.length, 2);
+});
+
+test('an early problem stays with the latest messages', function () {
+  const messages = [{ id: 'p', from: 'client', text: 'The fibre line is down at the house' }];
+  for (var i = 0; i < 14; i++) messages.push({ id: 'a' + i, from: 'client', text: 'ok' });
+  const selected = Afrihelp.selectMessages(messages.map(Afrihelp.annotateMessage));
+  assert.equal(selected[0].text, 'The fibre line is down at the house');
+  assert.equal(selected.length, 13);
+  assert.equal(selected.filter(function (message) { return message.text === 'ok'; }).length, 12);
+});
+
+test('agent keep-alive dots are left out of the prompt', function () {
+  const built = Afrihelp.buildPrompt(fixture('still-here.json'));
+  assert.equal(built.user.split('\n').some(function (line) { return line.trim() === 'Agent: .'; }), false);
+  assert.equal(built.user.includes("I'm still here"), true);
+});
+
+test('an id-received draft that asks again is replaced', function () {
+  assert.equal(
+    Afrihelp.finalDraft('id-received', 'Sorry the fibre is down. Please may I have your ID number?'),
+    "Thank you. I'm confirming the account now."
+  );
+  var kept = "Thank you for providing your ID number. I'm confirming your account details.";
+  assert.equal(Afrihelp.finalDraft('id-received', kept), kept);
+  assert.equal(Afrihelp.finalDraft('opening', 'Please may I have your ID number?'), 'Please may I have your ID number?');
+});
+
+test('a join template does not count as the agent asking for an ID', function () {
+  const built = Afrihelp.buildPrompt(fixture('fibre-relocation.json'));
+  assert.equal(built.askedForId, false);
+  assert.equal(built.user.includes('Ask for their ID number.'), true);
+  assert.equal(built.user.includes('pleasure to help you out today'), false);
+});

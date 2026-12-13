@@ -1,0 +1,18 @@
+{
+  "name": "ID sent before being asked",
+  "product": "Fibre",
+  "expectedStage": "id-received",
+  "messages": [
+    { "from": "client", "text": "Hello. The fibre is offline. My ID is 950101-5009-087" }
+  ],
+  "expectInPrompt": [
+    "[id]",
+    "Thank them and say you are confirming the account.",
+    "Do not ask for the ID number again."
+  ],
+  "expectNotInPrompt": [
+    "950101-5009-087",
+    "950101",
+    "Ask for their ID number."
+  ]
+}

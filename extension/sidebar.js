@@ -20,6 +20,7 @@
     { id: 'q5', stage: 'opening', text: 'Cancellation mentioned: find out why and try to retain', cancelOnly: true },
     { id: 'q6', stage: 'troubleshooting', text: 'Show product and technical accuracy' },
     { id: 'q7', stage: 'troubleshooting', text: 'Explain and break down the problem accurately' },
+    { id: 'q14', stage: 'troubleshooting', text: 'If the client just signed up, verify payment details', signupOnly: true },
     { id: 'q8', stage: 'troubleshooting', text: 'Give an appropriate, relevant solution' },
     { id: 'q9', stage: 'troubleshooting', text: 'Aim for first contact resolution' },
     { id: 'q10', stage: 'troubleshooting', text: 'Anticipate and answer the client’s next questions' },
@@ -31,8 +32,10 @@
     { id: 'm1', stage: 'opening', title: 'Validate the client', text: 'Thank you for contacting us. For security, please could you confirm the full name on the account and the email address or cellphone number linked to it?' },
     { id: 'm2', stage: 'opening', title: 'Confirm the product', text: 'Thank you. Please could you confirm which product this is about ([product]) and what you are having trouble with?' },
     { id: 'm3', stage: 'opening', title: 'Empathy', text: 'I’m sorry to hear you’re having trouble with [problem]. I understand how frustrating that can be, and I’ll do my best to get this sorted for you.' },
-    { id: 'm4', stage: 'opening', title: 'Hold / delay', text: 'Please bear with me for a moment while I check [what you are checking]. This should take about [time].' },
+    { id: 'm4', stage: 'opening', title: 'Please hold', text: 'Please bear with me for a moment while I check this.' },
     { id: 'm5', stage: 'opening', title: 'Check-in', text: 'Thank you for your patience. I’m still busy checking [what], and I’ll update you as soon as I have an answer.' },
+    { id: 'm17', stage: 'opening', title: 'Are you still there?', text: 'Are you still there?' },
+    { id: 'm18', stage: 'opening', title: 'Thank you for your patience, still checking', text: 'Thank you for your patience, still checking.' },
     { id: 'm6', stage: 'opening', title: 'Retention (cancellation mentioned)', text: 'I’m sorry to hear you’re thinking of cancelling. May I ask what led to this? I’d like to see if I can put things right for you.' },
     { id: 'm7', stage: 'troubleshooting', title: 'Probe: when it started', text: 'Please could you tell me when the problem started, and whether anything changed around that time (for example moving, a power cut or a new device)?' },
     { id: 'm8', stage: 'troubleshooting', title: 'Probe: what was tried', text: 'Please could you tell me what you have already tried so far?' },
@@ -49,7 +52,16 @@
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
-    modelNote: '', suggestError: '', mojoSummary: '', connection: null
+    modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null
+  };
+  var QUICK_MACROS = [
+    { id: 'hold', label: 'Please hold', text: 'Please bear with me for a moment while I check this.' },
+    { id: 'still', label: 'Are you still there?', text: 'Are you still there?' },
+    { id: 'patience', label: 'Thank you for your patience, still checking', text: 'Thank you for your patience, still checking.' }
+  ];
+  var STAGE_LABELS = {
+    greeting: 'Greeting', opening: 'Opening', 'no-id': 'No ID', 'id-received': 'ID received',
+    verified: 'Verified', solving: 'Solving', closing: 'Closing'
   };
   var S;
   var contexts = [];
@@ -67,7 +79,25 @@
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
   function freshChat(index) {
-    return { label: 'Chat ' + (index + 1), product: '', stage: 'opening', checks: {}, cancel: false, notes: '', waitingSince: null };
+    return {
+      label: 'Chat ' + (index + 1), product: '', checks: {}, cancel: false, signup: false,
+      status: '', instruction: '', verified: false, closing: false, waitingSince: null
+    };
+  }
+  function migrateChat(chat, index) {
+    var next = freshChat(index);
+    if (!chat) return next;
+    next.label = chat.label || next.label;
+    next.product = chat.product || '';
+    next.checks = chat.checks || {};
+    next.cancel = !!chat.cancel;
+    next.signup = !!chat.signup;
+    next.status = chat.status == null ? (chat.notes || '') : chat.status;
+    next.instruction = chat.instruction || '';
+    next.verified = !!chat.verified;
+    next.closing = !!chat.closing || chat.stage === 'closing';
+    next.waitingSince = chat.waitingSince || null;
+    return next;
   }
   function defaults() {
     var chats = [];
@@ -178,7 +208,7 @@
   }
 
   function renderNav() {
-    var tabs = [['chats', 'Chats'], ['macros', 'Macros'], ['data', 'Data']];
+    var tabs = [['chats', 'Chats'], ['playbook', 'Playbook'], ['macros', 'Macros'], ['data', 'Data']];
     $('#nav').innerHTML = tabs.map(function (tab) {
       return '<button data-act="view" data-v="' + tab[0] + '" class="' + (ui.view === tab[0] ? 'on' : '') + '">' + tab[1] + '</button>';
     }).join('');
@@ -189,9 +219,61 @@
     if (!chat) return '<p class="muted">Open a WhatsApp chat. A new client message drafts a reply here. It stays in this sidebar until you clear the slot.</p>';
     if (!chat.ok) return '<div class="empty">' + esc(chat.reason || 'Could not read the chat.') + '</div>';
     if (!chat.messages.length) return '<p class="muted">This chat has no readable messages yet. If WhatsApp has just updated, refresh the WhatsApp tab and try again.</p>';
-    return chat.messages.slice(-12).map(function (message) {
-      return '<p class="msg"><b>' + (message.from === 'you' ? 'You' : 'Client') + '</b> ' + esc(message.text) + '</p>';
+    return chat.messages.map(function (message) {
+      var item = Afrihelp.annotateMessage(message);
+      if (!item) return '';
+      var who = item.system ? 'System' : (item.from === 'you' ? 'You' : 'Client');
+      var time = item.time ? ' <span class="muted">' + esc(item.time) + '</span>' : '';
+      return '<p class="msg"><b>' + who + '</b>' + time + ' ' + esc(Afrihelp.redact(item.text)) + '</p>';
     }).join('');
+  }
+
+  function stageLabel(id) {
+    return STAGE_LABELS[id] || id;
+  }
+
+  function visibleQa(chat) {
+    return S.qa.filter(function (item) {
+      if (item.cancelOnly && !chat.cancel) return false;
+      if (item.signupOnly && !chat.signup) return false;
+      return true;
+    });
+  }
+
+  function nextMissing(chat) {
+    var items = visibleQa(chat);
+    for (var i = 0; i < items.length; i++) {
+      if (!chat.checks[items[i].id]) return items[i];
+    }
+    return null;
+  }
+
+  function scorecardHtml(chat) {
+    var groups = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
+    var next = nextMissing(chat);
+    var html = '<div class="card"><h2>Scorecard</h2>' +
+      (next ? '<p class="badge warn">Next: ' + esc(stageName(next.stage)) + ' — ' + esc(next.text) + '</p>' : '<p class="badge ok">Scorecard complete</p>');
+    groups.forEach(function (group) {
+      var items = visibleQa(chat).filter(function (item) { return item.stage === group[0]; });
+      if (!items.length) return;
+      html += '<div class="group"><h4>' + group[1] + '</h4>' + items.map(function (item) {
+        return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (chat.checks[item.id] ? ' checked' : '') + '> ' + esc(item.text) + '</label>';
+      }).join('') + '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function checkinVisible(chat) {
+    if (!chat || !chat.waitingSince) return false;
+    return (Date.now() - chat.waitingSince) >= S.warnMin * 60 * 1000;
+  }
+
+  function decisionFor(chat) {
+    return Afrihelp.analyse({
+      messages: (ui.transcript && ui.transcript.messages) || [],
+      verified: !!(chat && chat.verified),
+      closing: !!(chat && chat.closing)
+    });
   }
 
   function suggestionInner() {
@@ -217,22 +299,78 @@
         (draft.sources && draft.sources.length ? '<p class="src">' + esc(draft.sources.join(' · ')) + '</p>' : '') +
         '<button class="btn small" data-act="copydraft" data-i="' + index + '">Copy</button></div>');
     });
+    if (ui.debug) parts.push(debugHtml(ui.debug));
     if (!parts.length) return '';
     return '<div class="card"><h2>Reply</h2><p class="muted">Copy it, then paste it into WhatsApp. Llama on this PC wrote it. Nothing is sent for you.</p>' + parts.join('') + '</div>';
   }
 
+  function debugHtml(debug) {
+    var timings = debug.timings || {};
+    var sources = (debug.sources || []).map(function (source) {
+      var score = source.score == null || source.score === '' ? 'n/a' : source.score;
+      var link = source.url ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(source.title || source.url) + '</a>' : esc(source.title || 'Untitled');
+      return '<p class="src">' + link + ' · score ' + esc(score) + '</p>';
+    }).join('') || '<p class="src">No sources</p>';
+    var timingText = 'prompt_eval_count ' + (timings.prompt_eval_count || 0) +
+      ' · prompt_eval_duration ' + (timings.prompt_eval_duration || 0) +
+      ' · eval_count ' + (timings.eval_count || 0) +
+      ' · eval_duration ' + (timings.eval_duration || 0) +
+      ' · prompt ' + (timings.prompt_tokens_per_s || 0) + ' tokens/s' +
+      ' · reply ' + (timings.eval_tokens_per_s || 0) + ' tokens/s';
+    return '<details class="debug"><summary>Debug</summary>' +
+      '<p class="stage-line">Stage: <b>' + esc(stageLabel(debug.stage)) + '</b></p>' +
+      sources +
+      '<p class="src">' + esc(timingText) + '</p>' +
+      '<pre>' + esc((debug.system || '') + '\n\n' + (debug.prompt || '')) + '</pre>' +
+      '<button class="btn small" data-act="copydebug">Copy debug report</button></details>';
+  }
+
+  function debugReport() {
+    var debug = ui.debug;
+    if (!debug) return '';
+    var timings = debug.timings || {};
+    var lines = [
+      'Stage: ' + (debug.stage || ''),
+      'prompt_eval_count: ' + (timings.prompt_eval_count || 0),
+      'prompt_eval_duration: ' + (timings.prompt_eval_duration || 0),
+      'eval_count: ' + (timings.eval_count || 0),
+      'eval_duration: ' + (timings.eval_duration || 0),
+      'prompt tokens/s: ' + (timings.prompt_tokens_per_s || 0),
+      'eval tokens/s: ' + (timings.eval_tokens_per_s || 0),
+      'Sources:'
+    ];
+    (debug.sources || []).forEach(function (source) {
+      var score = source.score == null || source.score === '' ? 'n/a' : source.score;
+      lines.push('- ' + (source.title || '') + ' | ' + (source.url || '') + ' | ' + score);
+    });
+    if (!debug.sources || !debug.sources.length) lines.push('(none)');
+    lines.push('', 'System prompt:', debug.system || '', '', 'User prompt:', debug.prompt || '');
+    return Afrihelp.redact(lines.join('\n'));
+  }
+
   function renderChats() {
     var chat = S.chats[S.active];
+    var decision = decisionFor(chat);
+    var stageText = stageLabel(decision.stage) + (decision.thirdParty ? ' · account holder' : '');
     var slots = S.chats.map(function (item, index) {
       return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + '</small><span class="t" data-timer="' + index + '"></span></button>';
+    }).join('');
+    var checks = QUICK_MACROS.map(function (macro) {
+      return '<button class="btn small" data-act="copycheckin" data-id="' + macro.id + '">' + esc(macro.label) + '</button>';
     }).join('');
     $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
       '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
       '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
       '<div id="drafts">' + suggestionInner() + '</div>' +
-      '<div class="card"><div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
+      '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
+      '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
+      '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
+      '<button class="btn' + (chat.closing ? ' primary' : '') + '" data-act="closing">' + (chat.closing ? 'Leave closing' : 'Closing') + '</button></div>' +
       '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
-      '<label class="lbl">Extra context for this chat</label><textarea data-f="notes" placeholder="Tell the agent what this reply must do. No personal details.">' + esc(chat.notes) + '</textarea></div>';
+      '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
+      '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
+      '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
+      scorecardHtml(chat);
     updateTimers();
   }
 
@@ -270,7 +408,7 @@
       html = list.map(function (entry) {
         var open = ui.open === entry.id;
         return '<div class="card entry"><h3 data-act="toggle" data-id="' + entry.id + '">' + esc(entry.symptom) + '</h3>' +
-          '<span class="badge">' + esc(entry.product) + '</span><span class="badge ' + (entry.verified ? 'ok' : 'warn') + '">' + (entry.verified ? 'verified' : 'needs verification') + '</span><span class="badge">' + esc(entry.date) + '</span>' +
+          '<span class="badge">' + esc(entry.product) + '</span><span class="badge ' + (entry.verified ? 'ok' : 'warn') + '">' + (entry.verified ? 'verified' : 'trainer notes (unverified)') + '</span><span class="badge">' + esc(entry.date) + '</span>' +
           (open ? '<div class="detail"><h5>Ask</h5><ul>' + li(entry.probe) + '</ul><h5>Check, in order</h5><ol>' + li(entry.checks) + '</ol><h5>Fix</h5><p>' + esc(entry.fix) + '</p><h5>Escalate</h5><p>' + esc(entry.escalate) + '</p><h5>Source</h5><p>' + esc(entry.source) + '</p>' +
             '<div class="row"><button class="btn small" data-act="pbedit" data-id="' + entry.id + '">Edit</button><button class="btn small" data-act="pbver" data-id="' + entry.id + '">' + (entry.verified ? 'Mark unverified' : 'Mark verified') + '</button><button class="btn small danger" data-act="pbdel" data-id="' + entry.id + '">Delete</button></div></div>' : '') +
           '</div>';
@@ -316,10 +454,10 @@
       '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
       '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
       '<p class="muted">Context size, temperature, and keep-alive are sent to Ollama with every reply. Leave Ollama running.</p></div>' +
-      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.</p></div>' +
+      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. The Afrihost WhatsApp dashboard is recognised, but its reader is not configured yet.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
-      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Notes are background. The reply asks for the client’s ID number before troubleshooting.</li><li>An open Mojo All Products page is read for product name, category, and status. Account numbers, SIM numbers, and email addresses are left out.</li></ul></div>';
+      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Status notes are facts already done. The stage decides whether the reply asks for an ID.</li><li>An open Mojo All Products page is read for product name, category, and status. Account numbers, SIM numbers, and email addresses are left out.</li></ul></div>';
   }
 
   function render() {
@@ -347,11 +485,13 @@
       var warn = seconds >= S.warnMin * 60;
       node.className = node.className.replace(' warn', '') + (warn ? ' warn' : '');
     }
+    var row = document.getElementById('checkins');
+    if (row && S) row.hidden = !checkinVisible(S.chats[S.active]);
   }
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '' };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -370,7 +510,8 @@
       noRecord: ui.noRecord,
       suggesting: ui.suggesting,
       suggestStatus: ui.suggestStatus,
-      chatTitle: previous.chatTitle || ''
+      chatTitle: previous.chatTitle || '',
+      debug: ui.debug
     };
   }
   function loadContext(index) {
@@ -386,6 +527,7 @@
     ui.noRecord = !!ctx.noRecord;
     ui.suggesting = !!ctx.suggesting;
     ui.suggestStatus = ctx.suggestStatus || '';
+    ui.debug = ctx.debug || null;
   }
   function slotFor(chat) {
     ensureContexts();
@@ -429,10 +571,12 @@
       }
     }
     if (chat && chat.ok && current) {
-      var recentClient = (chat.messages || []).filter(function (message) { return message.from === 'client'; }).slice(-3).map(function (message) { return message.text; }).join(' ');
-      var nextCancel = /\bcancel/i.test(recentClient) && !/\brelocat/i.test(recentClient);
-      if (current.cancel !== nextCancel) {
-        current.cancel = nextCancel;
+      var decision = Afrihelp.analyse({ messages: chat.messages || [], verified: current.verified, closing: current.closing });
+      var clientText = (chat.messages || []).filter(function (message) { return message.from === 'client'; }).map(function (message) { return message.text; }).join(' ');
+      var nextSignup = /\b(just signed up|signed up today|new sign-?up|recently joined)\b/i.test(clientText);
+      if (current.cancel !== decision.cancel || current.signup !== nextSignup) {
+        current.cancel = decision.cancel;
+        current.signup = nextSignup;
         changed = true;
       }
     }
@@ -449,17 +593,17 @@
   }
 
   async function readChat() {
-    var tabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+    var tabs = await chrome.tabs.query({ url: ['https://web.whatsapp.com/*', 'https://whatsapp.afrihost.com/*'] });
     if (!tabs.length) {
-      applyTranscript({ ok: false, reason: 'Open web.whatsapp.com in this window first.' });
+      applyTranscript({ ok: false, reason: 'Open WhatsApp Web or the Afrihost WhatsApp dashboard first.' });
       return;
     }
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
       var chat = await chrome.tabs.sendMessage(tab.id, { type: 'read-chat' });
-      applyTranscript(chat || { ok: false, reason: 'WhatsApp did not answer. Refresh the WhatsApp tab.' });
+      applyTranscript(chat || { ok: false, reason: 'The chat tab did not answer. Refresh it.' });
     } catch (error) {
-      applyTranscript({ ok: false, reason: 'Refresh the WhatsApp tab so the reader can attach, then press Read chat again.' });
+      applyTranscript({ ok: false, reason: 'Refresh the chat tab so the reader can attach, then press Read chat again.' });
     }
   }
 
@@ -489,12 +633,18 @@
     }
   }
 
+  var suggestController = null;
+
   async function runSuggest() {
     var slot = S.active;
     var token = ++suggestToken;
+    if (suggestController) suggestController.abort();
+    var controller = new AbortController();
+    suggestController = controller;
     var chat = S.chats[slot];
-    var text = chatText();
-    if (!text && !(chat.notes || '').trim()) {
+    var messages = (ui.transcript && ui.transcript.messages) || [];
+    if (!messages.length && !(chat.status || '').trim() && !(chat.instruction || '').trim()) {
+      ui.suggesting = false;
       toast('Open a WhatsApp chat first');
       return;
     }
@@ -512,26 +662,38 @@
     var response;
     try {
       response = await Afrihelp.suggest({
-        chat: text,
-        notes: chat.notes || '',
+        messages: messages,
+        status: chat.status || '',
+        instruction: chat.instruction || '',
         product: chat.product,
-        cancel: !!chat.cancel,
+        verified: !!chat.verified,
+        closing: !!chat.closing,
         model: settings.model,
         num_ctx: settings.num_ctx,
         temperature: settings.temperature,
         keep_alive: settings.keep_alive,
-        crm: mojo.text || ''
+        crm: mojo.text || '',
+        signal: controller.signal
       });
     } catch (error) {
+      if (token !== suggestToken || S.active !== slot || (error && error.name === 'AbortError')) return;
       response = { ok: false, error: error && error.message ? error.message : 'The draft could not be written.' };
     }
     if (token !== suggestToken || S.active !== slot) return;
     response = response || { ok: false, error: 'No reply came back.' };
     ui.help = response.help || [];
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
+    ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
+    ui.debug = {
+      stage: response.stage || decisionFor(chat).stage,
+      system: response.system || '',
+      prompt: response.prompt || '',
+      sources: response.sources || [],
+      timings: response.timings || null
+    };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
-      ui.drafts = [{ label: 'Reply', text: response.draft, sources: sources }];
+      ui.drafts = [{ label: stageLabel(ui.debug.stage), text: response.draft, sources: sources }];
     }
     ui.suggesting = false;
     showDrafts();
@@ -551,7 +713,20 @@
       save();
       render();
     }
-    else if (action === 'stage') { chat.stage = el.getAttribute('data-s'); save(); render(); }
+    else if (action === 'closing') {
+      chat.closing = !chat.closing;
+      save();
+      render();
+      if (ui.transcript && ui.transcript.ok) runSuggest();
+    }
+    else if (action === 'copycheckin') {
+      var quick = QUICK_MACROS.filter(function (item) { return item.id === id; })[0];
+      if (quick) copy(quick.text);
+    }
+    else if (action === 'copydebug') {
+      var report = debugReport();
+      if (report) copy(report);
+    }
     else if (action === 'wait') { chat.waitingSince = Date.now(); save(); render(); }
     else if (action === 'stopwait') { chat.waitingSince = null; save(); render(); }
     else if (action === 'clear') {
@@ -686,6 +861,12 @@
     var action = target.getAttribute('data-act');
     var field = target.getAttribute('data-f');
     if (action === 'qa') { chat.checks[target.getAttribute('data-id')] = target.checked; save(); render(); }
+    else if (field === 'verified') {
+      chat.verified = target.checked;
+      save();
+      render();
+      if (ui.transcript && ui.transcript.ok) runSuggest();
+    }
     else if (field === 'product') { chat.product = target.value; save(); render(); }
     else if (field === 'cancel') { chat.cancel = target.checked; save(); render(); }
     else if (field === 'pbf') { ui.pf = target.value; renderPbList(); }
@@ -702,7 +883,8 @@
       save();
       var slot = document.querySelector('[data-slotlabel="' + S.active + '"]');
       if (slot) slot.textContent = chat.label;
-    } else if (field === 'notes') { chat.notes = target.value; save(); }
+    } else if (field === 'status') { chat.status = target.value; save(); }
+    else if (field === 'instruction') { chat.instruction = target.value; save(); }
     else if (field === 'pbq') { ui.q = target.value; renderPbList(); }
     else if (field === 'warnMin') {
       var minutes = parseInt(target.value, 10);
@@ -729,8 +911,20 @@
       S = stored.chatHelper;
     } else {
       S = defaults();
-      save();
     }
+    S.chats = (S.chats || []).map(migrateChat);
+    while (S.chats.length < 5) S.chats.push(freshChat(S.chats.length));
+    S.qa = clone(QA);
+    ['m17', 'm18'].forEach(function (macroId) {
+      if (S.macros.some(function (macro) { return macro.id === macroId; })) return;
+      var found = MC.filter(function (macro) { return macro.id === macroId; })[0];
+      if (found) S.macros.push(clone(found));
+    });
+    var oldHold = 'Please bear with me for a moment while I check [what you are checking]. This should take about [time].';
+    S.macros.forEach(function (macro) {
+      if (macro.id === 'm4' && macro.text === oldHold) macro.text = 'Please bear with me for a moment while I check this.';
+    });
+    save();
     render();
     ensureContexts();
   }

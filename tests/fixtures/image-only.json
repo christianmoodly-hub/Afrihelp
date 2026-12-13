@@ -1,0 +1,16 @@
+{
+  "name": "Image only",
+  "expectedStage": "greeting",
+  "messages": [
+    { "from": "client", "text": "Hi" },
+    { "from": "client", "text": "", "image": true }
+  ],
+  "expectInPrompt": [
+    "[client sent an image]",
+    "You cannot see what is in the image.",
+    "Do not ask for an ID number yet."
+  ],
+  "expectNotInPrompt": [
+    "Ask for their ID number."
+  ]
+}

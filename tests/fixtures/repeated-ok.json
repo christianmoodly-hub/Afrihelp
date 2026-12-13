@@ -1,0 +1,16 @@
+{
+  "name": "Repeated ok",
+  "product": "Hosting",
+  "expectedStage": "opening",
+  "expectCancel": true,
+  "messages": [
+    { "from": "client", "text": "I want to cancel my hosting" },
+    { "from": "you", "text": "I am sorry you want to cancel. Please may I have your ID number?" },
+    { "from": "client", "text": "ok", "id": "msg-ok-1" },
+    { "from": "client", "text": "ok", "id": "msg-ok-2" }
+  ],
+  "expectInPrompt": [
+    "You already asked for the ID number. Do not ask again.",
+    "The client mentioned cancellation."
+  ]
+}

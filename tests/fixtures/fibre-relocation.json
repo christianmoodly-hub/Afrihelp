@@ -1,0 +1,29 @@
+{
+  "name": "Fibre relocation",
+  "product": "Fibre",
+  "status": "Checked that the line can move. No fee was quoted.",
+  "instruction": "Ask which suburb they are moving to.",
+  "expectedStage": "opening",
+  "expectCancel": false,
+  "messages": [
+    { "from": "you", "text": "Hi there - we can't wait to help you out!" },
+    { "from": "you", "text": "Please wait while we connect you to an agent." },
+    { "from": "you", "text": "If you are done, reply with CLOSE" },
+    { "from": "you", "text": "My name is Lindi and it'll be my pleasure to help you out today. Please send your ID number." },
+    { "from": "client", "text": "Hi" },
+    { "from": "client", "text": "I am moving house and need my fibre relocated", "time": "12:04, 01/02/2026" }
+  ],
+  "expectInPrompt": [
+    "Ask for their ID number.",
+    "Already done: Checked that the line can move. No fee was quoted.",
+    "Ask which suburb they are moving to.",
+    "[12:04, 01/02/2026] Client:"
+  ],
+  "expectNotInPrompt": [
+    "The client mentioned cancellation.",
+    "can't wait to help you out",
+    "pleasure to help you out today",
+    "Please wait while we connect",
+    "reply with CLOSE"
+  ]
+}

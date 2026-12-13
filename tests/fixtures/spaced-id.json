@@ -1,0 +1,20 @@
+{
+  "name": "Spaced ID given",
+  "product": "Fibre",
+  "expectedStage": "id-received",
+  "messages": [
+    { "from": "client", "text": "Hi, my fibre is down" },
+    { "from": "you", "text": "Sorry the fibre is down. Please may I have your ID number?" },
+    { "from": "client", "text": "950101 5009 087" }
+  ],
+  "expectInPrompt": [
+    "[id]",
+    "Thank them and say you are confirming the account.",
+    "Do not ask for the ID number again."
+  ],
+  "expectNotInPrompt": [
+    "950101 5009 087",
+    "9501015009087",
+    "Ask for their ID number."
+  ]
+}

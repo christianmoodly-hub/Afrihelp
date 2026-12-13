@@ -1,0 +1,11 @@
+{
+  "name": "Email not arriving",
+  "product": "Hosting",
+  "expectedStage": "opening",
+  "messages": [
+    { "from": "client", "text": "Mail sent to my mailbox is not arriving" }
+  ],
+  "expectInPrompt": [
+    "Ask for their ID number."
+  ]
+}

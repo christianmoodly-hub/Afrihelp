@@ -1,0 +1,19 @@
+{
+  "name": "I'm still here",
+  "product": "Hosting",
+  "expectedStage": "opening",
+  "messages": [
+    { "from": "client", "text": "My mailbox is not receiving mail" },
+    { "from": "you", "text": "Sorry the mail is not arriving. Please may I have your ID number?" },
+    { "from": "you", "text": "." },
+    { "from": "client", "text": "I'm still here" }
+  ],
+  "expectInPrompt": [
+    "The client is checking that you are still here.",
+    "You already asked for the ID number. Do not ask again.",
+    "I'm still here"
+  ],
+  "expectNotInPrompt": [
+    "Agent: ."
+  ]
+}

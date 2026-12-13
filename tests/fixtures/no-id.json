@@ -1,0 +1,16 @@
+{
+  "name": "No ID given",
+  "product": "LTE",
+  "expectedStage": "no-id",
+  "messages": [
+    { "from": "client", "text": "My LTE has no signal" },
+    { "from": "you", "text": "Sorry about the signal. Please may I have your ID number?" },
+    { "from": "client", "text": "I do not have my ID with me" }
+  ],
+  "expectInPrompt": [
+    "Ask for their primary phone number or primary email address instead."
+  ],
+  "expectNotInPrompt": [
+    "Ask for their ID number."
+  ]
+}

@@ -8,12 +8,12 @@ function enableActionClick() {
 enableActionClick();
 chrome.runtime.onInstalled.addListener(enableActionClick);
 
-chrome.commands.onCommand.addListener(async function (command) {
+// sidePanel.open() must run in this turn. Awaiting a tab query spends the
+// keypress, and Chrome then rejects the open. The command event already
+// passes the tab.
+chrome.commands.onCommand.addListener(function (command, tab) {
   if (command !== 'open-side-panel') return;
-  try {
-    var tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    var tab = tabs && tabs[0];
-    if (!tab || tab.id == null) return;
-    await chrome.sidePanel.open({ tabId: tab.id });
-  } catch (error) {}
+  if (!tab || tab.id == null) return;
+  var opening = chrome.sidePanel.open({ tabId: tab.id });
+  if (opening && typeof opening.catch === 'function') opening.catch(function () {});
 });

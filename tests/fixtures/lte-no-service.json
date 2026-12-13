@@ -1,0 +1,17 @@
+{
+  "name": "LTE no service",
+  "product": "LTE",
+  "expectedStage": "opening",
+  "messages": [
+    { "from": "client", "text": "LTE shows no service at home. You can reach me on 082 000 0000" }
+  ],
+  "expectInPrompt": [
+    "[phone]",
+    "Ask for their ID number."
+  ],
+  "expectNotInPrompt": [
+    "082 000 0000",
+    "0820000000",
+    "[id]"
+  ]
+}

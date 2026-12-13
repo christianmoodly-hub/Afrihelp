@@ -1,0 +1,12 @@
+{
+  "name": "AirMobile port-in stuck",
+  "product": "AirMobile",
+  "expectedStage": "opening",
+  "messages": [
+    { "from": "client", "text": "My AirMobile port-in has been stuck since Monday" }
+  ],
+  "expectInPrompt": [
+    "Ask for their ID number.",
+    "Product: AirMobile"
+  ]
+}

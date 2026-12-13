@@ -1,0 +1,16 @@
+{
+  "name": "Closing",
+  "product": "Fibre",
+  "verified": true,
+  "closing": true,
+  "expectedStage": "closing",
+  "messages": [
+    { "from": "client", "text": "The fibre is working again, thank you" }
+  ],
+  "expectInPrompt": [
+    "anything else you can assist with"
+  ],
+  "expectNotInPrompt": [
+    "Ask for their ID number."
+  ]
+}

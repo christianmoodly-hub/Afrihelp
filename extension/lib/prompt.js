@@ -1,0 +1,234 @@
+(function (root) {
+  root.Afrihelp = root.Afrihelp || {};
+
+  var SYSTEM_PROMPT = [
+    'You are a first-line Afrihost WhatsApp support agent.',
+    'Write one short message in South African English for the agent to copy. You never send it.',
+    'Do not invent fees, dates, notice periods, menu paths, or technical steps. If the sources do not contain the answer, say you are checking.',
+    'Do not tell the client to cancel unless the client asked to cancel.',
+    "Write only the message the agent will send. Do not write the client's next line, and do not start with Client, Agent, or You.",
+    'Do not repeat a question the client already answered.',
+    'Do not repeat an ID number, phone number, email, or account number.',
+    'No markdown, no headings, and no emojis unless the client used one.',
+    'Reply with the message only.'
+  ].join(' ');
+
+  function clientMessages(messages) {
+    return (messages || []).filter(function (message) {
+      return message && message.from === 'client' && !message.system && !message.keepalive && message.text;
+    });
+  }
+
+  function asksForId(text) {
+    return /\b(id|identity) number\b/i.test(text) || /\byour id\b/i.test(text);
+  }
+
+  function wantsCancel(clients) {
+    var text = clients.map(function (message) { return message.text; }).join(' ');
+    if (/\brelocat/i.test(text)) return false;
+    return /\bcancel/i.test(text);
+  }
+
+  function prepare(raw) {
+    var annotated = [];
+    (raw || []).forEach(function (message) {
+      var item = root.Afrihelp.annotateMessage(message);
+      if (!item) return;
+      item.text = root.Afrihelp.redact(item.text);
+      if (item.text === '[client sent an image]') item.image = true;
+      annotated.push(item);
+    });
+    var all = root.Afrihelp.dedupeMessages(annotated);
+    var conversational = all.filter(function (message) {
+      return !message.system && !message.keepalive;
+    });
+    return {
+      all: all,
+      conversational: conversational,
+      promptMessages: root.Afrihelp.selectMessages(conversational)
+    };
+  }
+
+  function decide(prepared, flags) {
+    flags = flags || {};
+    var clients = clientMessages(prepared.conversational);
+    var thirdParty = clients.some(function (message) { return root.Afrihelp.isThirdParty(message.text); });
+    var sentId = clients.some(function (message) { return root.Afrihelp.hasId(message.text); });
+    var noId = clients.some(function (message) { return root.Afrihelp.saysNoId(message.text); });
+    var problem = clients.some(function (message) { return root.Afrihelp.isProblemMessage(message); });
+    var last = clients[clients.length - 1];
+    var nudge = !!(last && root.Afrihelp.isNudge(last.text));
+    var image = clients.some(function (message) {
+      return message.image || message.text === '[client sent an image]';
+    });
+    var askedForId = prepared.conversational.some(function (message) {
+      return message.from === 'you' && asksForId(message.text);
+    });
+    var askedHolder = prepared.conversational.some(function (message) {
+      return message.from === 'you' && /account holder|husband|wife|spouse/i.test(message.text);
+    });
+    var cancel = wantsCancel(clients);
+    var stage = 'greeting';
+    if (flags.closing) stage = 'closing';
+    else if (flags.verified) stage = problem ? 'solving' : 'verified';
+    else if (noId && !sentId) stage = 'no-id';
+    else if (sentId) stage = 'id-received';
+    else if (problem || thirdParty) stage = 'opening';
+    return {
+      stage: stage,
+      thirdParty: thirdParty && stage === 'opening',
+      nudge: nudge,
+      image: image,
+      askedForId: askedForId,
+      askedHolder: askedHolder,
+      cancel: cancel,
+      sentId: sentId
+    };
+  }
+
+  function stageRules(decision) {
+    var stage = decision.stage;
+    if (stage === 'closing') {
+      return 'The problem is resolved. Ask if there is anything else you can assist with, then end with a pleasant salutation. Do not ask for an ID number. Do not start a new troubleshooting topic.';
+    }
+    if (stage === 'solving') {
+      return 'The account is verified and the fault is known. Give the appropriate next step from the sources and the status notes. Explain it simply and anticipate the likely next question. Do not ask for an ID number, phone number, or email. If the sources do not contain the step, say you are checking.';
+    }
+    if (stage === 'verified') {
+      return 'The account is verified. Do not ask for an ID number, phone number, or email. Ask one useful question about the problem, or give the next step if the status notes already name it.';
+    }
+    if (stage === 'id-received') {
+      return 'The client has sent an ID number. Thank them and say you are confirming the account. Do not ask for the ID number again. Do not copy an earlier Agent line. Do not ask for a phone number or email. Do not troubleshoot yet.';
+    }
+    if (stage === 'no-id') {
+      return 'The client cannot give an ID number. Ask for their primary phone number or primary email address instead. Do not troubleshoot yet and do not ask for the ID number again.';
+    }
+    if (stage === 'opening' && decision.thirdParty) {
+      var holder = decision.askedHolder
+        ? "You already asked for the account holder's details. Do not ask again."
+        : "Ask for the account holder's ID number, and ask for the account number or the account holder's full name.";
+      return "The account is in someone else's name. Start with a short greeting if you have not greeted yet, and include one sentence of empathy that names the problem. " + holder + " Do not ask for the client's own ID number. Do not troubleshoot yet.";
+    }
+    if (stage === 'opening') {
+      var ask = decision.askedForId
+        ? 'You already asked for the ID number. Do not ask again.'
+        : 'Ask for their ID number.';
+      return 'The client has stated a problem and the account is not verified. Start with a short greeting if you have not greeted yet. Include one sentence of empathy that names the problem. ' + ask + ' Do not troubleshoot yet.';
+    }
+    return 'The client has only sent a greeting. Reply with a short greeting and ask how you can help. Do not ask for an ID number yet.';
+  }
+
+  function extraRules(decision) {
+    var lines = [];
+    if (decision.cancel && decision.stage !== 'closing') {
+      lines.push('The client mentioned cancellation. Ask why, and ask if we can put it right. Do not agree to cancel in this reply.');
+    }
+    if (decision.nudge) {
+      lines.push('The client is checking that you are still here. Acknowledge that in this reply. Do not repeat a question they already answered.');
+    }
+    if (decision.image) {
+      lines.push('A client message is an image with no caption, shown as [client sent an image]. Say you received the image. You cannot see what is in the image. Do not describe the picture.');
+    }
+    return lines;
+  }
+
+  function chatLines(messages) {
+    return (messages || []).map(function (message) {
+      var who = message.from === 'you' ? 'Agent' : 'Client';
+      var time = message.time ? '[' + message.time + '] ' : '';
+      return time + who + ': ' + message.text;
+    });
+  }
+
+  function sourceLines(sources, stage) {
+    if (!sources || !sources.length) {
+      if (stage === 'verified' || stage === 'solving') {
+        return ['Sources: (none). Say you are checking. Do not invent fees, dates, notice periods, menu paths, or technical steps.'];
+      }
+      return [];
+    }
+    var lines = ['Sources:'];
+    sources.forEach(function (source) {
+      var kind = source.kind === 'trainer'
+        ? (source.verified ? 'Trainer notes' : 'Trainer notes (unverified)')
+        : (source.kind === 'site' ? 'Afrihost website' : 'Help Centre');
+      lines.push(kind + ': ' + (source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
+      if (source.excerpt) lines.push(String(source.excerpt).slice(0, 900));
+    });
+    return lines;
+  }
+
+  function clip(value, max) {
+    var text = root.Afrihelp.redact(String(value || '').trim());
+    if (text.length <= max) return text;
+    return text.slice(0, max);
+  }
+
+  var ID_RECEIVED_FALLBACK = "Thank you. I'm confirming the account now.";
+
+  function finalDraft(stage, text) {
+    var draft = String(text || '').trim();
+    if (stage !== 'id-received') return draft;
+    var asks = /\b(may i have|can i have|please send|please provide|please share|send (me )?your id|id number\?)/i.test(draft);
+    var ok = /\bthank/i.test(draft) && /\bconfirm/i.test(draft) && !asks;
+    return ok ? draft : ID_RECEIVED_FALLBACK;
+  }
+
+  root.Afrihelp.SYSTEM_PROMPT = SYSTEM_PROMPT;
+  root.Afrihelp.finalDraft = finalDraft;
+
+  root.Afrihelp.analyse = function (input) {
+    input = input || {};
+    var prepared = prepare(input.messages);
+    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing });
+    return {
+      stage: decision.stage,
+      thirdParty: decision.thirdParty,
+      nudge: decision.nudge,
+      image: decision.image,
+      askedForId: decision.askedForId,
+      cancel: decision.cancel,
+      messages: prepared.all,
+      promptMessages: prepared.promptMessages
+    };
+  };
+
+  root.Afrihelp.buildPrompt = function (input) {
+    input = input || {};
+    var prepared = prepare(input.messages);
+    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing });
+    var status = clip(input.status, 600);
+    var instruction = clip(input.instruction, 400);
+    var product = clip(input.product, 40);
+    var crm = '';
+    if (decision.stage === 'verified' || decision.stage === 'solving') crm = clip(input.crm, 1000);
+    var lines = ['Stage: ' + decision.stage, 'Rules: ' + stageRules(decision)].concat(extraRules(decision));
+    lines.push('Already done: ' + (status || '(none)'));
+    lines.push('Do not ask the client to repeat anything already done.');
+    if (instruction) {
+      lines.push('Next reply instruction: ' + instruction);
+      lines.push('Follow that instruction. It does not override the stage rules, and it is not a reason to invent steps.');
+    }
+    if (product) lines.push('Product: ' + product);
+    lines.push('Chat:');
+    var chat = chatLines(prepared.promptMessages);
+    lines.push(chat.length ? chat.join('\n') : '(no messages)');
+    if (crm) {
+      lines.push('Account products from Mojo. Do not mention account numbers, SIM numbers, or email addresses.');
+      lines.push(crm);
+    }
+    sourceLines(input.sources, decision.stage).forEach(function (line) { lines.push(line); });
+    return {
+      system: SYSTEM_PROMPT,
+      user: lines.join('\n'),
+      stage: decision.stage,
+      thirdParty: decision.thirdParty,
+      nudge: decision.nudge,
+      image: decision.image,
+      askedForId: decision.askedForId,
+      cancel: decision.cancel,
+      messages: prepared.all,
+      promptMessages: prepared.promptMessages
+    };
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

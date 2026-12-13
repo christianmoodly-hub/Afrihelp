@@ -1,0 +1,13 @@
+{
+  "name": "Fibre cancellation",
+  "product": "Fibre",
+  "expectedStage": "opening",
+  "expectCancel": true,
+  "messages": [
+    { "from": "client", "text": "I want to cancel my fibre because it has been down all week" }
+  ],
+  "expectInPrompt": [
+    "The client mentioned cancellation.",
+    "Ask for their ID number."
+  ]
+}

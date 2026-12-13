@@ -14,11 +14,38 @@
     return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive };
   }
 
+  // "llama3.2" matches llama3.2 and llama3.2:latest only.
+  // llama3.2:7b is a different model and must not count.
   function modelInstalled(names, selected) {
-    return names.some(function (name) {
-      return name === selected || name.indexOf(selected + ':') === 0;
+    var wanted = String(selected || '').trim();
+    if (!wanted) return false;
+    return (names || []).some(function (name) {
+      return name === wanted || name === wanted + ':latest';
     });
   }
+
+  function perSecond(count, nanoseconds) {
+    if (!count || !nanoseconds) return 0;
+    return Math.round((count / (nanoseconds / 1e9)) * 10) / 10;
+  }
+
+  function timingsOf(body) {
+    body = body || {};
+    var promptCount = Number(body.prompt_eval_count) || 0;
+    var promptNs = Number(body.prompt_eval_duration) || 0;
+    var evalCount = Number(body.eval_count) || 0;
+    var evalNs = Number(body.eval_duration) || 0;
+    return {
+      prompt_eval_count: promptCount,
+      prompt_eval_duration: promptNs,
+      eval_count: evalCount,
+      eval_duration: evalNs,
+      prompt_tokens_per_s: perSecond(promptCount, promptNs),
+      eval_tokens_per_s: perSecond(evalCount, evalNs)
+    };
+  }
+
+  root.Afrihelp.modelInstalled = modelInstalled;
 
   root.Afrihelp.checkOllama = async function (input) {
     var selected = settingsOf(input).model;
@@ -54,25 +81,28 @@
   root.Afrihelp.callOllama = async function (input, system, prompt) {
     var options = settingsOf(input);
     var response;
+    var fetchOptions = {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        model: options.model,
+        stream: false,
+        keep_alive: options.keep_alive,
+        options: {
+          num_ctx: options.num_ctx,
+          temperature: options.temperature
+        },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: prompt }
+        ]
+      })
+    };
+    if (input && input.signal) fetchOptions.signal = input.signal;
     try {
-      response = await fetch('http://127.0.0.1:11434/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: JSON.stringify({
-          model: options.model,
-          stream: false,
-          keep_alive: options.keep_alive,
-          options: {
-            num_ctx: options.num_ctx,
-            temperature: options.temperature
-          },
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: prompt }
-          ]
-        })
-      });
+      response = await fetch('http://127.0.0.1:11434/api/chat', fetchOptions);
     } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
       var reason = error && error.message ? error.message : 'network error';
       throw new Error('Chrome could not read Ollama’s reply (' + reason + '). Start Ollama, or if it is already running, ' + ORIGIN_FIX);
     }
@@ -86,6 +116,6 @@
     }
     var text = body.message && body.message.content;
     if (!text) throw new Error('Ollama returned an empty reply.');
-    return String(text).trim();
+    return { text: String(text).trim(), timings: timingsOf(body) };
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
