@@ -32,7 +32,8 @@
     var analysis = Afrihelp.analyse({
       messages: message.messages || [],
       verified: !!message.verified,
-      closing: !!message.closing
+      closing: !!message.closing,
+      signoff: !!message.signoff
     });
     var stage = analysis.stage;
     var help = [];
@@ -80,7 +81,8 @@
       return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '' };
     })).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
-    })).slice(0, 2);
+    }));
+    sources = Afrihelp.selectSources(sources, stage);
 
     var built = Afrihelp.buildPrompt({
       messages: message.messages || [],
@@ -89,6 +91,7 @@
       product: message.product || '',
       verified: !!message.verified,
       closing: !!message.closing,
+      signoff: !!message.signoff,
       crm: crm,
       sources: sources
     });
@@ -108,6 +111,7 @@
         draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
         rawDraft = draft;
       } else {
+        if (message.onSources) message.onSources(sources);
         var result = await Afrihelp.callOllama(modelSettings(message, {
           onDelta: function (text) {
             if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));

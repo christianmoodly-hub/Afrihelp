@@ -104,21 +104,30 @@ test('chat lines in the prompt have no timestamps', function () {
   assert.equal(built.user.includes('Client: I am moving house and need my fibre relocated'), true);
 });
 
-test('CRM text and sources are capped before they reach the prompt', function () {
+test('a solving prompt keeps one source and a short CRM note', function () {
   const built = Afrihelp.buildPrompt({
-    messages: [{ from: 'client', text: 'The fibre is down' }, { from: 'you', text: 'Please send your ID number' }, { from: 'client', text: 'Here is my ID 8001015009087' }],
+    messages: [{ from: 'client', text: 'The fibre is down' }],
     verified: true,
+    status: 's'.repeat(400),
     crm: 'x'.repeat(900),
     sources: [
-      { kind: 'help', title: 'One', excerpt: 'a'.repeat(800) },
-      { kind: 'help', title: 'Two', excerpt: 'b'.repeat(800) },
-      { kind: 'help', title: 'Three', excerpt: 'should not appear' }
+      { kind: 'help', title: 'Low', excerpt: 'low', score: 1 },
+      { kind: 'help', title: 'Best', excerpt: 'a'.repeat(800), score: 9 },
+      { kind: 'help', title: 'Mid', excerpt: 'should not appear', score: 3 }
     ]
   });
-  assert.equal(built.user.includes('x'.repeat(601)), false);
-  assert.equal(built.user.includes('a'.repeat(601)), false);
-  assert.equal(built.user.includes('Three'), false);
-  assert.equal(built.user.includes('One'), true);
+  assert.equal(built.stage, 'solving');
+  assert.equal(built.system, Afrihelp.SYSTEM_PROMPT);
+  assert.equal(built.user.includes('Best'), true);
+  assert.equal(built.user.includes('Low'), false);
+  assert.equal(built.user.includes('Mid'), false);
+  assert.equal(built.user.includes('a'.repeat(700)), true);
+  assert.equal(built.user.includes('a'.repeat(701)), false);
+  assert.equal(built.user.includes('x'.repeat(400)), true);
+  assert.equal(built.user.includes('x'.repeat(401)), false);
+  assert.equal(built.user.includes('s'.repeat(301)), false);
+  assert.equal(built.user.includes('Give the appropriate next step'), false);
+  assert.ok(built.user.length < 2200, 'solving prompt is ' + built.user.length + ' characters');
 });
 
 test('a join template does not count as the agent asking for an ID', function () {

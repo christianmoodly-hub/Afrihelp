@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "replay": "node tests/replay.js"
+    "replay": "node tests/replay.js",
+    "bench": "node tests/bench.js"
   }
 }

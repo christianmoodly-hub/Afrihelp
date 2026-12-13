@@ -67,9 +67,13 @@
     var askedHolder = prepared.conversational.some(function (message) {
       return message.from === 'you' && /account holder|husband|wife|spouse/i.test(message.text);
     });
+    var agentSpoken = prepared.conversational.some(function (message) {
+      return message.from === 'you' && message.text;
+    });
     var cancel = wantsCancel(clients);
     var stage = 'greeting';
-    if (flags.closing) stage = 'closing';
+    if (flags.signoff) stage = 'signoff';
+    else if (flags.closing) stage = 'closing';
     else if (flags.verified) stage = problem ? 'solving' : 'verified';
     else if (noId && !sentId) stage = 'no-id';
     else if (sentId) stage = 'id-received';
@@ -81,6 +85,7 @@
       image: image,
       askedForId: askedForId,
       askedHolder: askedHolder,
+      agentSpoken: agentSpoken,
       cancel: cancel,
       sentId: sentId
     };
@@ -88,11 +93,14 @@
 
   function stageRules(decision) {
     var stage = decision.stage;
+    if (stage === 'signoff') {
+      return 'The client needs nothing else. End with a pleasant salutation only. Do not ask a question. Do not ask for an ID number.';
+    }
     if (stage === 'closing') {
-      return 'The problem is resolved. Ask if there is anything else you can assist with, then end with a pleasant salutation. Do not ask for an ID number. Do not start a new troubleshooting topic.';
+      return 'The problem is resolved. Ask if there is anything else you can assist with. Do not add a sign-off in this reply. Do not ask for an ID number. Do not start a new troubleshooting topic.';
     }
     if (stage === 'solving') {
-      return 'The account is verified and the fault is known. Give the appropriate next step from the sources and the status notes. Explain it simply and anticipate the likely next question. Do not ask for an ID number, phone number, or email. If the sources do not contain the step, say you are checking.';
+      return 'Account verified. Give the next step from the source and the status notes. Explain it simply. Do not ask for an ID, phone, or email. If the source has no step, say you are checking.';
     }
     if (stage === 'verified') {
       return 'The account is verified. Do not ask for an ID number, phone number, or email. Ask one useful question about the problem, or give the next step if the status notes already name it.';
@@ -139,20 +147,33 @@
     });
   }
 
+  function selectSources(sources, stage) {
+    var ranked = (sources || []).map(function (source, index) {
+      var score = Number(source && source.score);
+      return { source: source, index: index, score: isFinite(score) ? score : -1 };
+    }).sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.index - b.index;
+    }).map(function (item) { return item.source; });
+    return ranked.slice(0, stage === 'solving' ? 1 : 2);
+  }
+
   function sourceLines(sources, stage) {
-    if (!sources || !sources.length) {
+    var chosen = selectSources(sources, stage);
+    if (!chosen.length) {
       if (stage === 'verified' || stage === 'solving') {
         return ['Sources: (none). Say you are checking. Do not invent fees, dates, notice periods, menu paths, or technical steps.'];
       }
       return [];
     }
+    var excerptMax = stage === 'solving' ? 700 : 600;
     var lines = ['Sources:'];
-    sources.slice(0, 2).forEach(function (source) {
+    chosen.forEach(function (source) {
       var kind = source.kind === 'trainer'
         ? (source.verified ? 'Trainer notes' : 'Trainer notes (unverified)')
         : (source.kind === 'site' ? 'Afrihost website' : 'Help Centre');
       lines.push(kind + ': ' + (source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
-      if (source.excerpt) lines.push(String(source.excerpt).slice(0, 600));
+      if (source.excerpt) lines.push(String(source.excerpt).slice(0, excerptMax));
     });
     return lines;
   }
@@ -182,11 +203,12 @@
 
   root.Afrihelp.SYSTEM_PROMPT = SYSTEM_PROMPT;
   root.Afrihelp.finalDraft = finalDraft;
+  root.Afrihelp.selectSources = selectSources;
 
   root.Afrihelp.analyse = function (input) {
     input = input || {};
     var prepared = prepare(input.messages);
-    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing });
+    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing, signoff: !!input.signoff });
     return {
       stage: decision.stage,
       thirdParty: decision.thirdParty,
@@ -194,6 +216,7 @@
       image: decision.image,
       askedForId: decision.askedForId,
       askedHolder: decision.askedHolder,
+      agentSpoken: decision.agentSpoken,
       cancel: decision.cancel,
       messages: prepared.all,
       promptMessages: prepared.promptMessages
@@ -203,25 +226,32 @@
   root.Afrihelp.buildPrompt = function (input) {
     input = input || {};
     var prepared = prepare(input.messages);
-    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing });
-    var status = clip(input.status, 600);
-    var instruction = clip(input.instruction, 400);
+    var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing, signoff: !!input.signoff });
+    var solving = decision.stage === 'solving';
+    var status = clip(input.status, solving ? 300 : 600);
+    var instruction = clip(input.instruction, solving ? 160 : 400);
     var product = clip(input.product, 40);
     var crm = '';
-    if (decision.stage === 'verified' || decision.stage === 'solving') crm = clip(input.crm, 600);
+    if (solving) crm = clip(input.crm, 400);
+    else if (decision.stage === 'verified') crm = clip(input.crm, 600);
     var lines = ['Stage: ' + decision.stage, 'Rules: ' + stageRules(decision)].concat(extraRules(decision));
-    lines.push('Already done: ' + (status || '(none)'));
-    lines.push('Do not ask the client to repeat anything already done.');
-    if (instruction) {
-      lines.push('Next reply instruction: ' + instruction);
-      lines.push('Follow that instruction. It does not override the stage rules, and it is not a reason to invent steps.');
+    if (solving) {
+      if (status) lines.push('Already done: ' + status);
+      if (instruction) lines.push('Next reply: ' + instruction);
+    } else {
+      lines.push('Already done: ' + (status || '(none)'));
+      lines.push('Do not ask the client to repeat anything already done.');
+      if (instruction) {
+        lines.push('Next reply instruction: ' + instruction);
+        lines.push('Follow that instruction. It does not override the stage rules, and it is not a reason to invent steps.');
+      }
     }
     if (product) lines.push('Product: ' + product);
     lines.push('Chat:');
     var chat = chatLines(prepared.promptMessages);
     lines.push(chat.length ? chat.join('\n') : '(no messages)');
     if (crm) {
-      lines.push('Account products from Mojo. Do not mention account numbers, SIM numbers, or email addresses.');
+      lines.push(solving ? 'Products:' : 'Account products from Mojo. Do not mention account numbers, SIM numbers, or email addresses.');
       lines.push(crm);
     }
     sourceLines(input.sources, decision.stage).forEach(function (line) { lines.push(line); });

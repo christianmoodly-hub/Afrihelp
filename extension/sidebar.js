@@ -52,6 +52,7 @@
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
+    previewSources: null, writingSince: null, firstTokenSeconds: null,
     modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null
   };
   var QUICK_MACROS = [
@@ -61,7 +62,7 @@
   ];
   var STAGE_LABELS = {
     greeting: 'Greeting', opening: 'Opening', 'no-id': 'No ID', 'id-received': 'ID received',
-    verified: 'Verified', solving: 'Solving', closing: 'Closing'
+    verified: 'Verified', solving: 'Solving', closing: 'Closing', signoff: 'Sign off'
   };
   var S;
   var contexts = [];
@@ -95,7 +96,7 @@
     next.status = chat.status == null ? (chat.notes || '') : chat.status;
     next.instruction = chat.instruction || '';
     next.verified = !!chat.verified;
-    next.closing = !!chat.closing || chat.stage === 'closing';
+    next.closing = chat.closing === 'signoff' ? 'signoff' : ((chat.closing || chat.stage === 'closing') ? 'ask' : false);
     next.waitingSince = chat.waitingSince || null;
     return next;
   }
@@ -278,30 +279,63 @@
     return (Date.now() - chat.waitingSince) >= S.warnMin * 60 * 1000;
   }
 
+  function closingFlags(chat) {
+    var mode = chat && chat.closing;
+    return { closing: mode === true || mode === 'ask', signoff: mode === 'signoff' };
+  }
+
   function decisionFor(chat) {
+    var flags = closingFlags(chat);
     return Afrihelp.analyse({
       messages: (ui.transcript && ui.transcript.messages) || [],
       verified: !!(chat && chat.verified),
-      closing: !!(chat && chat.closing)
+      closing: flags.closing,
+      signoff: flags.signoff
     });
+  }
+
+  function writingSeconds() {
+    if (!ui.writingSince) return 0;
+    return Math.floor((Date.now() - ui.writingSince) / 1000);
+  }
+
+  function sourcePreviewHtml() {
+    if (!ui.previewSources) return '';
+    if (!ui.previewSources.length) return '<p class="src"><span class="badge warn">No source found</span></p>';
+    return ui.previewSources.map(function (source) {
+      var title = source.title || 'Untitled';
+      var heading = source.url
+        ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>'
+        : esc(title);
+      var excerpt = Afrihelp.redact(String(source.excerpt || '')).slice(0, 300);
+      return '<p class="src"><b>' + heading + '</b></p>' + (excerpt ? '<p class="src">' + esc(excerpt) + '</p>' : '');
+    }).join('');
   }
 
   function suggestionInner() {
     var streaming = ui.suggesting && ui.drafts.length;
-    if (ui.suggesting && !streaming) return '<div class="card"><h2>Reply</h2><p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p></div>';
     var parts = [];
-    if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
-    var helpArticles = ui.help.filter(function (article) { return article.url.indexOf('help.afrihost.com') !== -1; });
-    var sitePages = ui.help.filter(function (article) { return article.url.indexOf('www.afrihost.com') !== -1; });
-    if (helpArticles.length) {
-      parts.push('<h3>Help Centre</h3>' + helpArticles.map(function (article) {
-        return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
-      }).join(''));
+    var preview = sourcePreviewHtml();
+    if (preview) parts.push(preview);
+    if (ui.suggesting && ui.writingSince) parts.push('<p class="muted" id="writingClock">Writing the draft… ' + writingSeconds() + ' s</p>');
+    if (ui.suggesting && !streaming) {
+      if (!ui.writingSince) parts.push('<p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p>');
+      return '<div class="card"><h2>Reply</h2>' + parts.join('') + '</div>';
     }
-    if (sitePages.length) {
-      parts.push('<h3>Afrihost website</h3>' + sitePages.map(function (article) {
-        return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
-      }).join(''));
+    if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
+    if (!ui.previewSources) {
+      var helpArticles = ui.help.filter(function (article) { return article.url.indexOf('help.afrihost.com') !== -1; });
+      var sitePages = ui.help.filter(function (article) { return article.url.indexOf('www.afrihost.com') !== -1; });
+      if (helpArticles.length) {
+        parts.push('<h3>Help Centre</h3>' + helpArticles.map(function (article) {
+          return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
+        }).join(''));
+      }
+      if (sitePages.length) {
+        parts.push('<h3>Afrihost website</h3>' + sitePages.map(function (article) {
+          return '<p class="src"><a href="' + esc(article.url) + '" target="_blank" rel="noopener">' + esc(article.title) + '</a></p>';
+        }).join(''));
+      }
     }
     if (ui.modelNote) parts.push('<p class="muted">' + esc(ui.modelNote) + '</p>');
     if (ui.mojoSummary) parts.push('<p class="muted">' + esc(ui.mojoSummary) + '</p>');
@@ -313,10 +347,10 @@
     });
     if (ui.debug) parts.push(debugHtml(ui.debug));
     if (!parts.length) return '';
-    var intro = streaming
-      ? esc(ui.suggestStatus || 'Writing…')
-      : 'Copy it, then paste it into WhatsApp. Nothing is sent for you.';
-    return '<div class="card"><h2>Reply</h2><p class="muted">' + intro + '</p>' + parts.join('') + '</div>';
+    var intro = (ui.suggesting && ui.writingSince)
+      ? ''
+      : '<p class="muted">Copy it, then paste it into WhatsApp. Nothing is sent for you.</p>';
+    return '<div class="card"><h2>Reply</h2>' + intro + parts.join('') + '</div>';
   }
 
   function debugHtml(debug) {
@@ -326,9 +360,11 @@
       var link = source.url ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(source.title || source.url) + '</a>' : esc(source.title || 'Untitled');
       return '<p class="src">' + link + ' · score ' + esc(score) + '</p>';
     }).join('') || '<p class="src">No sources</p>';
+    var firstToken = timings.first_token_seconds == null ? 'n/a' : timings.first_token_seconds + 's';
     var timingText = 'prompt ' + (timings.prompt_tokens_per_s || 0) + ' tokens/s' +
       ' · eval ' + (timings.eval_tokens_per_s || 0) + ' tokens/s' +
-      ' · total ' + (timings.total_seconds || 0) + 's';
+      ' · total ' + (timings.total_seconds || 0) + 's' +
+      ' · first token ' + firstToken;
     return '<details class="debug"><summary>Debug</summary>' +
       '<p class="stage-line">Stage: <b>' + esc(stageLabel(debug.stage)) + '</b></p>' +
       sources +
@@ -350,6 +386,7 @@
       'prompt tokens/s: ' + (timings.prompt_tokens_per_s || 0),
       'eval tokens/s: ' + (timings.eval_tokens_per_s || 0),
       'total seconds: ' + (timings.total_seconds || 0),
+      'first token seconds: ' + (timings.first_token_seconds == null ? 'n/a' : timings.first_token_seconds),
       'Sources:'
     ];
     (debug.sources || []).forEach(function (source) {
@@ -378,7 +415,8 @@
       '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
       '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
       '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-      '<button class="btn' + (chat.closing ? ' primary' : '') + '" data-act="closing">' + (chat.closing ? 'Leave closing' : 'Closing') + '</button></div>' +
+      '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
+      '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
       '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
       '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
       '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
@@ -506,7 +544,7 @@
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -526,7 +564,9 @@
       suggesting: ui.suggesting,
       suggestStatus: ui.suggestStatus,
       chatTitle: previous.chatTitle || '',
-      debug: ui.debug
+      debug: ui.debug,
+      previewSources: ui.previewSources,
+      firstTokenSeconds: ui.firstTokenSeconds
     };
   }
   function loadContext(index) {
@@ -543,6 +583,9 @@
     ui.suggesting = !!ctx.suggesting;
     ui.suggestStatus = ctx.suggestStatus || '';
     ui.debug = ctx.debug || null;
+    ui.previewSources = ctx.previewSources || null;
+    ui.firstTokenSeconds = ctx.firstTokenSeconds == null ? null : ctx.firstTokenSeconds;
+    ui.writingSince = null;
   }
   function slotFor(chat) {
     ensureContexts();
@@ -586,7 +629,8 @@
       }
     }
     if (chat && chat.ok && current) {
-      var decision = Afrihelp.analyse({ messages: chat.messages || [], verified: current.verified, closing: current.closing });
+      var flags = closingFlags(current);
+      var decision = Afrihelp.analyse({ messages: chat.messages || [], verified: current.verified, closing: flags.closing, signoff: flags.signoff });
       var clientText = (chat.messages || []).filter(function (message) { return message.from === 'client'; }).map(function (message) { return message.text; }).join(' ');
       var nextSignup = /\b(just signed up|signed up today|new sign-?up|recently joined)\b/i.test(clientText);
       if (current.cancel !== decision.cancel || current.signup !== nextSignup) {
@@ -649,6 +693,22 @@
   }
 
   var suggestController = null;
+  var writingTimer = null;
+
+  function stopWritingClock() {
+    if (writingTimer) clearInterval(writingTimer);
+    writingTimer = null;
+  }
+
+  function startWritingClock() {
+    stopWritingClock();
+    ui.writingSince = Date.now();
+    ui.firstTokenSeconds = null;
+    writingTimer = setInterval(function () {
+      var node = document.getElementById('writingClock');
+      if (node) node.textContent = 'Writing the draft… ' + writingSeconds() + ' s';
+    }, 1000);
+  }
 
   async function runSuggest() {
     var slot = S.active;
@@ -670,6 +730,10 @@
     ui.drafts = [];
     ui.localHits = [];
     ui.noRecord = false;
+    ui.previewSources = null;
+    ui.writingSince = null;
+    ui.firstTokenSeconds = null;
+    stopWritingClock();
     var mojo = await readMojo();
     if (token !== suggestToken || S.active !== slot) return;
     ui.mojoSummary = mojo.summary || '';
@@ -682,7 +746,8 @@
         instruction: chat.instruction || '',
         product: chat.product,
         verified: !!chat.verified,
-        closing: !!chat.closing,
+        closing: closingFlags(chat).closing,
+        signoff: closingFlags(chat).signoff,
         model: settings.model,
         num_ctx: settings.num_ctx,
         temperature: settings.temperature,
@@ -691,9 +756,17 @@
         num_thread: settings.num_thread,
         crm: mojo.text || '',
         signal: controller.signal,
+        onSources: function (sources) {
+          if (token !== suggestToken || S.active !== slot) return;
+          ui.previewSources = sources || [];
+          startWritingClock();
+          showDrafts();
+        },
         onDelta: function (text) {
           if (token !== suggestToken || S.active !== slot) return;
-          ui.suggestStatus = 'Writing…';
+          if (ui.firstTokenSeconds == null && ui.writingSince) {
+            ui.firstTokenSeconds = Math.round((Date.now() - ui.writingSince) / 10) / 100;
+          }
           ui.drafts = [{ label: stageLabel(decisionFor(chat).stage), text: text }];
           showDrafts();
         }
@@ -703,16 +776,20 @@
       response = { ok: false, error: error && error.message ? error.message : 'The draft could not be written.' };
     }
     if (token !== suggestToken || S.active !== slot) return;
+    stopWritingClock();
+    ui.writingSince = null;
     response = response || { ok: false, error: 'No reply came back.' };
     ui.help = response.help || [];
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
+    var timings = response.timings || {};
+    if (ui.firstTokenSeconds != null) timings.first_token_seconds = ui.firstTokenSeconds;
     ui.debug = {
       stage: response.stage || decisionFor(chat).stage,
       system: response.system || '',
       prompt: response.prompt || '',
       sources: response.sources || [],
-      timings: response.timings || null
+      timings: timings
     };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
@@ -736,8 +813,9 @@
       save();
       render();
     }
-    else if (action === 'closing') {
-      chat.closing = !chat.closing;
+    else if (action === 'closing-ask' || action === 'signoff') {
+      var mode = action === 'signoff' ? 'signoff' : 'ask';
+      chat.closing = chat.closing === mode ? false : mode;
       save();
       render();
       if (ui.transcript && ui.transcript.ok) runSuggest();

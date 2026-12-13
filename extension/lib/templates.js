@@ -24,9 +24,14 @@
       'We can use another detail. Please may I have the primary phone number or email on the account?'
     ],
     closing: [
-      'Is there anything else I can assist you with today? Thank you for contacting Afrihost. Have a lovely day.',
-      'Is there anything else I can assist you with? Thank you for chatting with us. Take care.',
-      'Is there anything else I can help with today? Thanks for contacting Afrihost, and have a good day.'
+      'Is there anything else I can assist you with today?',
+      'Is there anything else I can assist you with?',
+      'Is there anything else I can help with today?'
+    ],
+    signoff: [
+      'Thank you for contacting Afrihost. Have a lovely day.',
+      'Thank you for chatting with us. Take care.',
+      'Thanks for contacting Afrihost, and have a good day.'
     ],
     thirdParty: [
       "I'm sorry about this. Please may I have the account holder's ID number, and the account number or their full name?",
@@ -41,6 +46,11 @@
       "Hi, I'm sorry about [problem]. Please may I have your ID number so I can open the account?",
       "Hello, sorry to hear about [problem]. Please send your ID number and I'll take a look.",
       'Hi. I understand [problem] is frustrating. Please may I have your ID number?'
+    ],
+    openingContinued: [
+      "I'm sorry about [problem]. Please may I have your ID number so I can open the account?",
+      "Sorry to hear about [problem]. Please send your ID number and I'll take a look.",
+      'I understand [problem] is frustrating. Please may I have your ID number?'
     ],
     openingAsked: [
       "I'm sorry about [problem]. I'm still looking at this for you.",
@@ -65,7 +75,7 @@
 
   function routeFor(analysis) {
     var stage = analysis && analysis.stage;
-    if (stage === 'greeting' || stage === 'id-received' || stage === 'no-id' || stage === 'closing') return 'template';
+    if (stage === 'greeting' || stage === 'id-received' || stage === 'no-id' || stage === 'closing' || stage === 'signoff') return 'template';
     if (stage === 'opening' && analysis.thirdParty) return 'template';
     if (stage === 'opening') return 'opening';
     return 'model';
@@ -90,8 +100,9 @@
     else if (stage === 'id-received') template = pick(VARIANTS['id-received'], seed);
     else if (stage === 'no-id') template = pick(VARIANTS['no-id'], seed);
     else if (stage === 'closing') template = pick(VARIANTS.closing, seed);
+    else if (stage === 'signoff') template = pick(VARIANTS.signoff, seed);
     else if (stage === 'opening' && analysis.thirdParty) template = pick(analysis.askedHolder ? VARIANTS.thirdPartyAsked : VARIANTS.thirdParty, seed);
-    else if (stage === 'opening') template = pick(analysis.askedForId ? VARIANTS.openingAsked : VARIANTS.opening, seed);
+    else if (stage === 'opening') template = pick(analysis.askedForId ? VARIANTS.openingAsked : (analysis.agentSpoken ? VARIANTS.openingContinued : VARIANTS.opening), seed);
     else template = pick(VARIANTS.greeting, seed);
     var phrase = cleanProblemPhrase(problem || FALLBACK);
     var text = template.replace(/\[problem\]/g, phrase);
