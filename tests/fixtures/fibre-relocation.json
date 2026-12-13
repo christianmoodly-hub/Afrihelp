@@ -17,9 +17,10 @@
     "Ask for their ID number.",
     "Already done: Checked that the line can move. No fee was quoted.",
     "Ask which suburb they are moving to.",
-    "[12:04, 01/02/2026] Client:"
+    "Client: I am moving house and need my fibre relocated"
   ],
   "expectNotInPrompt": [
+    "[12:04, 01/02/2026]",
     "The client mentioned cancellation.",
     "can't wait to help you out",
     "pleasure to help you out today",

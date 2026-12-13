@@ -11,7 +11,11 @@
     var temperature = source.temperature == null || source.temperature === '' ? 0.3 : Number(source.temperature);
     if (!isFinite(temperature)) temperature = 0.3;
     var keepAlive = String(source.keep_alive || '').trim() || '30m';
-    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive };
+    var numPredict = parseInt(source.num_predict, 10);
+    if (!isFinite(numPredict) || numPredict <= 0) numPredict = 140;
+    var numThread = source.num_thread == null || source.num_thread === '' ? '' : parseInt(source.num_thread, 10);
+    if (!isFinite(numThread) || numThread <= 0) numThread = '';
+    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive, num_predict: numPredict, num_thread: numThread };
   }
 
   // "llama3.2" matches llama3.2 and llama3.2:latest only.
@@ -41,8 +45,57 @@
       eval_count: evalCount,
       eval_duration: evalNs,
       prompt_tokens_per_s: perSecond(promptCount, promptNs),
-      eval_tokens_per_s: perSecond(evalCount, evalNs)
+      eval_tokens_per_s: perSecond(evalCount, evalNs),
+      total_seconds: Math.round((promptNs + evalNs) / 1e8) / 10
     };
+  }
+
+  var STOP = ['\nClient:', '\nAgent:'];
+
+  async function readStream(response, onDelta) {
+    if (!response.body || !response.body.getReader) {
+      var fallback = await response.json().catch(function () { return {}; });
+      var whole = fallback.message && fallback.message.content;
+      if (onDelta && whole) onDelta(String(whole));
+      return { text: whole ? String(whole).trim() : '', timings: timingsOf(fallback) };
+    }
+    var reader = response.body.getReader();
+    var decoder = new TextDecoder();
+    var buffer = '';
+    var text = '';
+    var timings = timingsOf({});
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      var lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (!line) continue;
+        var event;
+        try { event = JSON.parse(line); } catch (error) { continue; }
+        var piece = event.message && event.message.content;
+        if (piece) {
+          text += piece;
+          if (onDelta) onDelta(text);
+        }
+        if (event.done) timings = timingsOf(event);
+      }
+    }
+    var tail = buffer.trim();
+    if (tail) {
+      try {
+        var last = JSON.parse(tail);
+        var lastPiece = last.message && last.message.content;
+        if (lastPiece) {
+          text += lastPiece;
+          if (onDelta) onDelta(text);
+        }
+        if (last.done) timings = timingsOf(last);
+      } catch (error) {}
+    }
+    return { text: String(text).trim(), timings: timings };
   }
 
   root.Afrihelp.modelInstalled = modelInstalled;
@@ -81,17 +134,21 @@
   root.Afrihelp.callOllama = async function (input, system, prompt) {
     var options = settingsOf(input);
     var response;
+    var ollamaOptions = {
+      num_ctx: options.num_ctx,
+      temperature: options.temperature,
+      num_predict: options.num_predict,
+      stop: STOP
+    };
+    if (options.num_thread) ollamaOptions.num_thread = options.num_thread;
     var fetchOptions = {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({
         model: options.model,
-        stream: false,
+        stream: true,
         keep_alive: options.keep_alive,
-        options: {
-          num_ctx: options.num_ctx,
-          temperature: options.temperature
-        },
+        options: ollamaOptions,
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: prompt }
@@ -109,13 +166,19 @@
     if (response.status === 403) {
       throw new Error('Ollama refused this extension (403). ' + ORIGIN_FIX);
     }
-    var body = await response.json().catch(function () { return {}; });
     if (!response.ok) {
-      var detail = body.error || ('Ollama failed (' + response.status + ').');
+      var failed = await response.json().catch(function () { return {}; });
+      var detail = failed.error || ('Ollama failed (' + response.status + ').');
       throw new Error(typeof detail === 'string' ? detail : 'Ollama failed (' + response.status + ').');
     }
-    var text = body.message && body.message.content;
-    if (!text) throw new Error('Ollama returned an empty reply.');
-    return { text: String(text).trim(), timings: timingsOf(body) };
+    var streamed;
+    try {
+      streamed = await readStream(response, input && input.onDelta);
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      throw error;
+    }
+    if (!streamed.text && !(input && input.allowEmpty)) throw new Error('Ollama returned an empty reply.');
+    return streamed;
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

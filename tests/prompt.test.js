@@ -93,7 +93,32 @@ test('an id-received draft that asks again is replaced', function () {
   );
   var kept = "Thank you for providing your ID number. I'm confirming your account details.";
   assert.equal(Afrihelp.finalDraft('id-received', kept), kept);
+  var waiting = "Thank you. May I have a moment while I'm confirming the account.";
+  assert.equal(Afrihelp.finalDraft('id-received', waiting), waiting);
   assert.equal(Afrihelp.finalDraft('opening', 'Please may I have your ID number?'), 'Please may I have your ID number?');
+});
+
+test('chat lines in the prompt have no timestamps', function () {
+  const built = Afrihelp.buildPrompt(fixture('fibre-relocation.json'));
+  assert.equal(built.user.includes('[12:04'), false);
+  assert.equal(built.user.includes('Client: I am moving house and need my fibre relocated'), true);
+});
+
+test('CRM text and sources are capped before they reach the prompt', function () {
+  const built = Afrihelp.buildPrompt({
+    messages: [{ from: 'client', text: 'The fibre is down' }, { from: 'you', text: 'Please send your ID number' }, { from: 'client', text: 'Here is my ID 8001015009087' }],
+    verified: true,
+    crm: 'x'.repeat(900),
+    sources: [
+      { kind: 'help', title: 'One', excerpt: 'a'.repeat(800) },
+      { kind: 'help', title: 'Two', excerpt: 'b'.repeat(800) },
+      { kind: 'help', title: 'Three', excerpt: 'should not appear' }
+    ]
+  });
+  assert.equal(built.user.includes('x'.repeat(601)), false);
+  assert.equal(built.user.includes('a'.repeat(601)), false);
+  assert.equal(built.user.includes('Three'), false);
+  assert.equal(built.user.includes('One'), true);
 });
 
 test('a join template does not count as the agent asking for an ID', function () {

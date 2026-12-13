@@ -1,7 +1,7 @@
 (function () {
   'use strict';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m' };
-  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive };
+  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '' };
+  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '' };
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
   var GUESSES = [
@@ -129,7 +129,13 @@
     if (temperature < 0) temperature = 0;
     if (temperature > 2) temperature = 2;
     var keepAlive = String(raw.keep_alive || '').trim() || DEFAULT_SETTINGS.keep_alive;
-    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive };
+    var numPredict = raw.num_predict === '' || raw.num_predict == null ? DEFAULT_SETTINGS.num_predict : parseInt(raw.num_predict, 10);
+    if (!isFinite(numPredict) || numPredict <= 0) numPredict = DEFAULT_SETTINGS.num_predict;
+    if (numPredict > 2048) numPredict = 2048;
+    var numThread = raw.num_thread === '' || raw.num_thread == null ? '' : parseInt(raw.num_thread, 10);
+    if (numThread !== '' && (!isFinite(numThread) || numThread <= 0)) numThread = '';
+    if (numThread !== '' && numThread > 64) numThread = 64;
+    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive, num_predict: numPredict, num_thread: numThread };
   }
 
   function readSettingsForm() {
@@ -137,11 +143,15 @@
     var ctxField = document.getElementById('ollamaCtx');
     var tempField = document.getElementById('ollamaTemp');
     var keepField = document.getElementById('ollamaKeep');
+    var predictField = document.getElementById('ollamaPredict');
+    var threadField = document.getElementById('ollamaThread');
     return normaliseSettings({
       model: modelField ? modelField.value : settings.model,
       num_ctx: ctxField ? ctxField.value : settings.num_ctx,
       temperature: tempField ? tempField.value : settings.temperature,
-      keep_alive: keepField ? keepField.value : settings.keep_alive
+      keep_alive: keepField ? keepField.value : settings.keep_alive,
+      num_predict: predictField ? predictField.value : settings.num_predict,
+      num_thread: threadField ? threadField.value : settings.num_thread
     });
   }
 
@@ -277,7 +287,8 @@
   }
 
   function suggestionInner() {
-    if (ui.suggesting) return '<div class="card"><h2>Reply</h2><p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p></div>';
+    var streaming = ui.suggesting && ui.drafts.length;
+    if (ui.suggesting && !streaming) return '<div class="card"><h2>Reply</h2><p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p></div>';
     var parts = [];
     if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
     var helpArticles = ui.help.filter(function (article) { return article.url.indexOf('help.afrihost.com') !== -1; });
@@ -295,13 +306,17 @@
     if (ui.modelNote) parts.push('<p class="muted">' + esc(ui.modelNote) + '</p>');
     if (ui.mojoSummary) parts.push('<p class="muted">' + esc(ui.mojoSummary) + '</p>');
     ui.drafts.forEach(function (draft, index) {
-      parts.push('<div class="draft"><b>' + esc(draft.label || 'Draft') + '</b><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
+      var badge = draft.instant ? ' <span class="badge ok">Instant</span>' : '';
+      parts.push('<div class="draft"><b>' + esc(draft.label || 'Draft') + badge + '</b><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
         (draft.sources && draft.sources.length ? '<p class="src">' + esc(draft.sources.join(' · ')) + '</p>' : '') +
         '<button class="btn small" data-act="copydraft" data-i="' + index + '">Copy</button></div>');
     });
     if (ui.debug) parts.push(debugHtml(ui.debug));
     if (!parts.length) return '';
-    return '<div class="card"><h2>Reply</h2><p class="muted">Copy it, then paste it into WhatsApp. Llama on this PC wrote it. Nothing is sent for you.</p>' + parts.join('') + '</div>';
+    var intro = streaming
+      ? esc(ui.suggestStatus || 'Writing…')
+      : 'Copy it, then paste it into WhatsApp. Nothing is sent for you.';
+    return '<div class="card"><h2>Reply</h2><p class="muted">' + intro + '</p>' + parts.join('') + '</div>';
   }
 
   function debugHtml(debug) {
@@ -311,12 +326,9 @@
       var link = source.url ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(source.title || source.url) + '</a>' : esc(source.title || 'Untitled');
       return '<p class="src">' + link + ' · score ' + esc(score) + '</p>';
     }).join('') || '<p class="src">No sources</p>';
-    var timingText = 'prompt_eval_count ' + (timings.prompt_eval_count || 0) +
-      ' · prompt_eval_duration ' + (timings.prompt_eval_duration || 0) +
-      ' · eval_count ' + (timings.eval_count || 0) +
-      ' · eval_duration ' + (timings.eval_duration || 0) +
-      ' · prompt ' + (timings.prompt_tokens_per_s || 0) + ' tokens/s' +
-      ' · reply ' + (timings.eval_tokens_per_s || 0) + ' tokens/s';
+    var timingText = 'prompt ' + (timings.prompt_tokens_per_s || 0) + ' tokens/s' +
+      ' · eval ' + (timings.eval_tokens_per_s || 0) + ' tokens/s' +
+      ' · total ' + (timings.total_seconds || 0) + 's';
     return '<details class="debug"><summary>Debug</summary>' +
       '<p class="stage-line">Stage: <b>' + esc(stageLabel(debug.stage)) + '</b></p>' +
       sources +
@@ -337,6 +349,7 @@
       'eval_duration: ' + (timings.eval_duration || 0),
       'prompt tokens/s: ' + (timings.prompt_tokens_per_s || 0),
       'eval tokens/s: ' + (timings.eval_tokens_per_s || 0),
+      'total seconds: ' + (timings.total_seconds || 0),
       'Sources:'
     ];
     (debug.sources || []).forEach(function (source) {
@@ -451,9 +464,11 @@
       '<div class="row"><label>Context size <input type="number" min="512" max="32768" id="ollamaCtx" value="' + settings.num_ctx + '" style="width:90px"></label>' +
       '<label>Temperature <input type="number" min="0" max="2" step="0.1" id="ollamaTemp" value="' + settings.temperature + '" style="width:80px"></label>' +
       '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
+      '<div class="row"><label>Reply length <input type="number" min="16" max="2048" id="ollamaPredict" value="' + settings.num_predict + '" style="width:80px"></label>' +
+      '<label>Threads <input type="number" min="1" max="64" id="ollamaThread" value="' + esc(settings.num_thread) + '" style="width:70px" placeholder="auto"></label></div>' +
       '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
       '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
-      '<p class="muted">Context size, temperature, and keep-alive are sent to Ollama with every reply. Leave Ollama running.</p></div>' +
+      '<p class="muted">Context size, temperature, keep-alive, and reply length are sent with every model reply. Leave Threads blank to use Ollama’s own default. Leave Ollama running.</p></div>' +
       '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. The Afrihost WhatsApp dashboard is recognised, but its reader is not configured yet.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
@@ -672,8 +687,16 @@
         num_ctx: settings.num_ctx,
         temperature: settings.temperature,
         keep_alive: settings.keep_alive,
+        num_predict: settings.num_predict,
+        num_thread: settings.num_thread,
         crm: mojo.text || '',
-        signal: controller.signal
+        signal: controller.signal,
+        onDelta: function (text) {
+          if (token !== suggestToken || S.active !== slot) return;
+          ui.suggestStatus = 'Writing…';
+          ui.drafts = [{ label: stageLabel(decisionFor(chat).stage), text: text }];
+          showDrafts();
+        }
       });
     } catch (error) {
       if (token !== suggestToken || S.active !== slot || (error && error.name === 'AbortError')) return;
@@ -693,7 +716,7 @@
     };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
-      ui.drafts = [{ label: stageLabel(ui.debug.stage), text: response.draft, sources: sources }];
+      ui.drafts = [{ label: stageLabel(ui.debug.stage), text: response.draft, sources: sources, instant: !!response.instant }];
     }
     ui.suggesting = false;
     showDrafts();

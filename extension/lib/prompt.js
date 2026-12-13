@@ -135,8 +135,7 @@
   function chatLines(messages) {
     return (messages || []).map(function (message) {
       var who = message.from === 'you' ? 'Agent' : 'Client';
-      var time = message.time ? '[' + message.time + '] ' : '';
-      return time + who + ': ' + message.text;
+      return who + ': ' + message.text;
     });
   }
 
@@ -148,12 +147,12 @@
       return [];
     }
     var lines = ['Sources:'];
-    sources.forEach(function (source) {
+    sources.slice(0, 2).forEach(function (source) {
       var kind = source.kind === 'trainer'
         ? (source.verified ? 'Trainer notes' : 'Trainer notes (unverified)')
         : (source.kind === 'site' ? 'Afrihost website' : 'Help Centre');
       lines.push(kind + ': ' + (source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
-      if (source.excerpt) lines.push(String(source.excerpt).slice(0, 900));
+      if (source.excerpt) lines.push(String(source.excerpt).slice(0, 600));
     });
     return lines;
   }
@@ -166,11 +165,18 @@
 
   var ID_RECEIVED_FALLBACK = "Thank you. I'm confirming the account now.";
 
+  function asksForTheId(draft) {
+    if (/\b(please send|please provide|please share)\b/i.test(draft) && /\b(id|identity)\b/i.test(draft)) return true;
+    if (/\bsend (me )?your id\b/i.test(draft)) return true;
+    if (/\b(may i have|can i have)\b[^.?\n]{0,48}\b(id|identity)\b/i.test(draft)) return true;
+    if (/\bid number\?/i.test(draft)) return true;
+    return false;
+  }
+
   function finalDraft(stage, text) {
     var draft = String(text || '').trim();
     if (stage !== 'id-received') return draft;
-    var asks = /\b(may i have|can i have|please send|please provide|please share|send (me )?your id|id number\?)/i.test(draft);
-    var ok = /\bthank/i.test(draft) && /\bconfirm/i.test(draft) && !asks;
+    var ok = /\bthank/i.test(draft) && /\bconfirm/i.test(draft) && !asksForTheId(draft);
     return ok ? draft : ID_RECEIVED_FALLBACK;
   }
 
@@ -187,6 +193,7 @@
       nudge: decision.nudge,
       image: decision.image,
       askedForId: decision.askedForId,
+      askedHolder: decision.askedHolder,
       cancel: decision.cancel,
       messages: prepared.all,
       promptMessages: prepared.promptMessages
@@ -201,7 +208,7 @@
     var instruction = clip(input.instruction, 400);
     var product = clip(input.product, 40);
     var crm = '';
-    if (decision.stage === 'verified' || decision.stage === 'solving') crm = clip(input.crm, 1000);
+    if (decision.stage === 'verified' || decision.stage === 'solving') crm = clip(input.crm, 600);
     var lines = ['Stage: ' + decision.stage, 'Rules: ' + stageRules(decision)].concat(extraRules(decision));
     lines.push('Already done: ' + (status || '(none)'));
     lines.push('Do not ask the client to repeat anything already done.');

@@ -2,14 +2,21 @@
   var HELP_ENDPOINT = 'https://www-dev-cms.afrihost.com/graphql';
   var packEntries = null;
 
-  function modelSettings(message) {
-    return {
+  var PHRASE_SYSTEM = 'Name the client problem in 3 to 8 plain words. Reply with the phrase only.';
+
+  function modelSettings(message, extra) {
+    var settings = {
       model: message.model,
       num_ctx: message.num_ctx,
       temperature: message.temperature,
       keep_alive: message.keep_alive,
+      num_predict: message.num_predict,
+      num_thread: message.num_thread,
       signal: message.signal
     };
+    extra = extra || {};
+    Object.keys(extra).forEach(function (key) { settings[key] = extra[key]; });
+    return settings;
   }
 
   function failureText(error) {
@@ -37,15 +44,7 @@
     if (stage === 'verified' || stage === 'solving') {
       crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
-      var chat = clientTexts(analysis.promptMessages).join('\n');
-      if (!status) {
-        try {
-          query = await lookupPhrase(message, chat, status, crm);
-        } catch (error) {
-          helpError = failureText(error);
-        }
-      }
-      if (!query) query = Afrihelp.helpQuery(status + ' ' + (message.instruction || '') + ' ' + clientTexts(analysis.promptMessages).slice(-2).join(' '), message.product || '');
+      query = Afrihelp.helpQuery(status + ' ' + (message.instruction || '') + ' ' + clientTexts(analysis.promptMessages).slice(-2).join(' '), message.product || '');
       if (query) {
         try {
           library = Afrihelp.searchEntries(await loadPack(), query, message.product || '')
@@ -81,7 +80,7 @@
       return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '' };
     })).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
-    }));
+    })).slice(0, 2);
 
     var built = Afrihelp.buildPrompt({
       messages: message.messages || [],
@@ -94,15 +93,30 @@
       sources: sources
     });
 
+    var route = Afrihelp.routeFor(analysis);
     var draft = '';
     var rawDraft = '';
     var draftError = '';
     var timings = null;
     try {
-      var result = await Afrihelp.callOllama(modelSettings(message), built.system, built.user);
-      rawDraft = Afrihelp.redact(cleanDraft(result.text));
-      draft = Afrihelp.finalDraft(built.stage, rawDraft);
-      timings = result.timings;
+      if (route === 'template') {
+        draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis));
+        rawDraft = draft;
+      } else if (route === 'opening') {
+        var phrase = await problemPhrase(message, analysis);
+        timings = phrase.timings;
+        draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
+        rawDraft = draft;
+      } else {
+        var result = await Afrihelp.callOllama(modelSettings(message, {
+          onDelta: function (text) {
+            if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
+          }
+        }), built.system, built.user);
+        rawDraft = Afrihelp.redact(cleanDraft(result.text));
+        draft = Afrihelp.finalDraft(built.stage, rawDraft);
+        timings = result.timings;
+      }
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
       draftError = error && error.message ? error.message : String(error);
@@ -116,12 +130,24 @@
       query: query,
       stage: built.stage,
       adjusted: draft !== rawDraft,
+      instant: route === 'template',
+      route: route,
       thirdParty: built.thirdParty,
       system: built.system,
       prompt: built.user,
       sources: sources,
       timings: timings
     };
+  }
+
+  async function problemPhrase(message, analysis) {
+    var chat = clientTexts(analysis.promptMessages).slice(-4).join('\n');
+    var result = await Afrihelp.callOllama(
+      modelSettings(message, { num_predict: 16, allowEmpty: true }),
+      PHRASE_SYSTEM,
+      'Client messages:\n' + (chat || '(none)')
+    );
+    return { text: Afrihelp.cleanProblemPhrase(result && result.text), timings: result.timings };
   }
 
   async function loadPack() {
@@ -131,19 +157,6 @@
     var pack = await response.json();
     packEntries = pack.entries || [];
     return packEntries;
-  }
-
-  async function lookupPhrase(message, chat, notes, crm) {
-    var result = await Afrihelp.callOllama(
-      modelSettings(message),
-      'You choose one library search phrase for an Afrihost support fault. Reply with the phrase only, or none.',
-      'Chat:\n' + (chat || '(no messages)') + '\n\nWhat you already checked:\n' + (notes || '(none)') + (crm ? '\n\nAccount products:\n' + crm : '')
-    );
-    var text = result && result.text ? result.text : '';
-    var line = String(text || '').split('\n')[0].trim();
-    line = line.replace(/^(search phrase|phrase|lookup)\s*:\s*/i, '').replace(/^["']|["']$/g, '').trim();
-    if (!line || /^none[.!]?$/i.test(line)) return '';
-    return line.slice(0, 120);
   }
 
   function cleanDraft(text) {

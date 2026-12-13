@@ -9,7 +9,8 @@ function loadAfrihelp(files) {
     console: console,
     fetch: fetch,
     AbortController: AbortController,
-    URL: URL
+    URL: URL,
+    TextDecoder: TextDecoder
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
