@@ -42,7 +42,7 @@
   "commands": {
     "open-side-panel": {
       "suggested_key": {
-        "default": "Ctrl+Alt+H"
+        "default": "Ctrl+Shift+H"
       },
       "description": "Open the Chat Helper side panel"
     }

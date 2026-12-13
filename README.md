@@ -22,10 +22,10 @@ The extension folder to load is `extension/`.
    On Windows: Start, search for “environment variables”, choose “Edit environment variables for your account”, add `OLLAMA_ORIGINS` with value `chrome-extension://*`. Edge uses the same `chrome-extension://` origin.
 
 4. Open `chrome://extensions` (or `edge://extensions`). Turn on **Developer mode**. Click **Load unpacked** and choose the `extension` folder.
-5. Open [WhatsApp Web](https://web.whatsapp.com). Click the Chat Helper toolbar icon, or press `Ctrl+Alt+H`.
+5. Open [WhatsApp Web](https://web.whatsapp.com). Click the Chat Helper toolbar icon, or press `Ctrl+Shift+H`.
 6. Open the side panel’s **Data** tab and click **Connection check**. Green means Ollama answered and lists the installed models. Red means it is not reachable, or it returned 403 and the environment variable still needs a restart of Ollama.
 
-If `Ctrl+Alt+H` does nothing, open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and assign **Open the Chat Helper side panel**.
+If `Ctrl+Shift+H` does nothing, open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and assign **Open the Chat Helper side panel**.
 
 ## Settings
 
