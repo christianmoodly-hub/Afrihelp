@@ -173,7 +173,12 @@
         ? (source.verified ? 'Trainer notes' : 'Trainer notes (unverified)')
         : (source.kind === 'site' ? 'Afrihost website' : 'Help Centre');
       lines.push(kind + ': ' + (source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
-      if (source.excerpt) lines.push(String(source.excerpt).slice(0, excerptMax));
+      if (source.steps && source.steps.length) {
+        if (source.steps.length === 1) lines.push('Give exactly this one step. Do not add another step.');
+        source.steps.forEach(function (step, index) {
+          lines.push((index + 1) + '. ' + step);
+        });
+      } else if (source.excerpt) lines.push(String(source.excerpt).slice(0, excerptMax));
     });
     return lines;
   }

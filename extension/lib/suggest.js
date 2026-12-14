@@ -1,6 +1,6 @@
 (function () {
-  var HELP_ENDPOINT = 'https://www-dev-cms.afrihost.com/graphql';
   var packEntries = null;
+  var knowledgeIndex = null;
 
   var PHRASE_SYSTEM = 'Name the client problem in 3 to 8 plain words. Reply with the phrase only.';
 
@@ -45,17 +45,18 @@
     if (stage === 'verified' || stage === 'solving') {
       crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
-      query = Afrihelp.helpQuery(status + ' ' + (message.instruction || '') + ' ' + clientTexts(analysis.promptMessages).slice(-2).join(' '), message.product || '');
+      var recent = clientTexts(analysis.promptMessages).slice(-2).join(' ');
+      query = [message.product || '', status, message.instruction || '', recent].join(' ').replace(/\s+/g, ' ').trim();
       if (query) {
         try {
-          library = Afrihelp.searchEntries(await loadPack(), query, message.product || '')
+          library = Afrihelp.searchEntries(await loadPack(), Afrihelp.helpQuery(query), message.product || '')
             .filter(function (hit) { return hit.score >= 2; })
             .slice(0, 2);
         } catch (error) {
           helpError = helpError || failureText(error);
         }
         try {
-          help = await searchHelp(query);
+          help = await searchHelp(query, message.product || '');
         } catch (error) {
           helpError = helpError || failureText(error);
         }
@@ -78,7 +79,7 @@
         excerpt: entry.fix || ''
       };
     }).concat((help || []).map(function (article) {
-      return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '' };
+      return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '', steps: article.steps || [] };
     })).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
     }));
@@ -167,46 +168,38 @@
     return String(text || '').replace(/^(client|agent|you)\s*:\s*/i, '').trim();
   }
 
-  async function searchHelp(query) {
-    if (!query || query.split(' ').length < 1 || query.length < 3) return [];
-    var searchBody = {
-      query: 'query ($q: String) { entries(site: "helpCentre", section: "helpArticles", search: $q, orderBy: "score", limit: 3) { title slug ... on helpArticles_default_Entry { seoDescription } } }',
-      variables: { q: query }
-    };
-    var found = await graphql(searchBody);
-    var entries = (found.data && found.data.entries) || [];
-    var detailed = [];
-    for (var i = 0; i < Math.min(2, entries.length); i++) {
-      detailed.push(await articleExcerpt(entries[i]));
-    }
-    return detailed;
+  async function loadKnowledge() {
+    if (knowledgeIndex) return knowledgeIndex;
+    var response = await fetch(chrome.runtime.getURL('knowledge/index.json'));
+    if (!response.ok) throw new Error('Knowledge index is missing. Run npm run knowledge.');
+    var data = await response.json();
+    knowledgeIndex = Afrihelp.prepareKnowledge(data.chunks || []);
+    knowledgeIndex.fetchedAt = data.fetchedAt || '';
+    return knowledgeIndex;
   }
 
-  async function articleExcerpt(entry) {
-    var url = 'https://help.afrihost.com/entry/' + entry.slug + '/';
-    var snippet = stripHtml(entry.seoDescription || '');
-    try {
-      var body = await graphql({
-        query: 'query ($slug: [String]) { entry(site: "helpCentre", slug: $slug) { title ... on helpArticles_default_Entry { seoDescription mainContent { ... on mainContent_richText_BlockType { richtext } ... on mainContent_heading_BlockType { headingContent } ... on mainContent_infoBlock_BlockType { blockTitle blockContent } } } } }',
-        variables: { slug: [entry.slug] }
+  async function searchHelp(query, product) {
+    if (!query || query.length < 3) return [];
+    var hits = Afrihelp.retrieve(await loadKnowledge(), query, { product: product || '', limit: 8 });
+    var steps = Afrihelp.stepsForReply(query, hits);
+    if (steps.length === 1) {
+      var owner = null;
+      hits.forEach(function (hit) {
+        if (!owner && hit.text.toLowerCase().indexOf(steps[0].slice(0, 40).toLowerCase()) !== -1) owner = hit;
       });
-      var article = body.data && body.data.entry;
-      if (article) {
-        var blocks = article.mainContent || [];
-        var text = blocks.map(function (block) {
-          return block.headingContent || block.richtext || [block.blockTitle, block.blockContent].filter(Boolean).join(' ');
-        }).join(' ');
-        snippet = stripHtml(text).slice(0, 1800) || snippet;
-      }
-    } catch (error) {
-      snippet = snippet || '';
+      if (owner) hits = [owner].concat(hits.filter(function (hit) { return hit !== owner; }));
     }
-    return {
-      title: entry.title,
-      url: url,
-      snippet: snippet.slice(0, 240),
-      excerpt: snippet.slice(0, 1800)
-    };
+    return hits.slice(0, 3).map(function (hit, index) {
+      var replySteps = index === 0 && steps.length === 1 ? steps : [];
+      var excerpt = replySteps.length === 1 ? replySteps[0] : hit.text;
+      return {
+        title: hit.title,
+        url: hit.url,
+        score: hit.score,
+        excerpt: String(excerpt || '').slice(0, 1800),
+        steps: replySteps
+      };
+    });
   }
 
   var SITE_PAGES = [
@@ -259,20 +252,6 @@
     }
     if (at < 0) return text.slice(0, 900);
     return text.slice(Math.max(0, at - 180), at + 720);
-  }
-
-  async function graphql(payload) {
-    var response = await fetch(HELP_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!response.ok) throw new Error('Help Centre search failed (' + response.status + ').');
-    var body = await response.json();
-    if (body.errors && body.errors.length) {
-      throw new Error(body.errors[0].message || 'Help Centre search failed.');
-    }
-    return body;
   }
 
   function stripHtml(value) {

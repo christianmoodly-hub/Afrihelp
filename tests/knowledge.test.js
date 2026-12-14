@@ -1,0 +1,243 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { loadAfrihelp, root } = require('./loadAfrihelp');
+
+const Afrihelp = loadAfrihelp([
+  'extension/lib/redact.js',
+  'extension/lib/chat.js',
+  'extension/lib/prompt.js',
+  'extension/lib/chunk.js',
+  'extension/lib/retrieve.js'
+].map(function (file) { return path.join(root, file); }));
+
+function fixture(name) {
+  return fs.readFileSync(path.join(root, 'tests', 'fixtures', 'help', name), 'utf8');
+}
+
+function words(count, seed) {
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(seed + i);
+  return out.join(' ');
+}
+
+function numbered(text) {
+  return String(text || '').split('\n').filter(function (line) { return /^\d+\.\s/.test(line); });
+}
+
+test('a step list split by images stays one chunk, and the next heading stays another', function () {
+  const chunks = Afrihelp.chunkArticle(fixture('pppoe-password.html'), {
+    url: 'https://help.afrihost.com/entry/where-do-i-get-my-pppoe-username-and-password/',
+    product: 'DSL',
+    fetchedAt: '2026-12-14T00:00:00.000Z'
+  });
+  const steps = chunks.filter(function (chunk) { return chunk.text.includes('Reset Password'); });
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].text.includes('Log into'), true);
+  assert.ok(numbered(steps[0].text).length >= 8);
+  chunks.forEach(function (chunk) {
+    assert.equal(chunk.title, 'Where do I get my PPPoE username and password');
+    assert.equal(chunk.url, 'https://help.afrihost.com/entry/where-do-i-get-my-pppoe-username-and-password/');
+  });
+});
+
+test('login steps stay together and the reset steps stay in their own chunk', function () {
+  const chunks = Afrihelp.chunkArticle(fixture('log-into-router.html'), {
+    url: 'https://help.afrihost.com/entry/how-to-log-into-a-router/',
+    product: 'DSL'
+  });
+  const login = chunks.find(function (chunk) { return chunk.text.includes('Connect to the router via WiFi'); });
+  const reset = chunks.find(function (chunk) { return chunk.text.includes('paper clip'); });
+  assert.ok(login);
+  assert.ok(reset);
+  assert.equal(login.text.includes('Enter your routers IP address'), true);
+  assert.equal(login.text.includes('paper clip'), false);
+  assert.equal(reset.text.includes('Connect to the router via WiFi'), false);
+  assert.equal(login.text.includes('first time'), true);
+  assert.equal(login.title, 'How to log into a router');
+  assert.equal(login.url, 'https://help.afrihost.com/entry/how-to-log-into-a-router/');
+});
+
+test('prose can split on paragraphs and a long step list cannot', function () {
+  const html = '<h1>Long article</h1>' +
+    [1, 2, 3, 4, 5, 6].map(function (n) { return '<p>' + words(50, 'para' + n + 'x') + '</p>'; }).join('') +
+    '<h2>First procedure</h2>' +
+    '<ul><li>Alpha ' + words(30, 'alpha') + '</li></ul>' +
+    '<ul><li>Beta ' + words(30, 'beta') + '</li><li>Gamma ' + words(30, 'gamma') + '</li></ul>' +
+    '<h2>Second procedure</h2>' +
+    '<ol><li>One</li><li>Two</li><li>Three</li><li>Four</li></ol>';
+  const chunks = Afrihelp.chunkArticle(html, {
+    url: 'https://help.afrihost.com/entry/long-article/',
+    product: 'Fibre'
+  });
+  const prose = chunks.filter(function (chunk) { return chunk.section === 'Introduction'; });
+  assert.ok(prose.length >= 2);
+  const first = chunks.find(function (chunk) { return chunk.text.includes('Alpha'); });
+  const second = chunks.find(function (chunk) { return chunk.text.includes('One'); });
+  assert.equal(first.text.includes('Beta'), true);
+  assert.equal(first.text.includes('Gamma'), true);
+  assert.equal(first.text.includes('\n1. '), true);
+  assert.equal(numbered(second.text).length, 4);
+  assert.equal(first.text.includes('One'), false);
+});
+
+test('video-only content is marked and written steps are kept beside a video', function () {
+  const only = Afrihelp.chunkArticle(
+    '<h1 class="scroll-heading">How to watch the restart</h1><p>Watch the video.</p><div id="video"><div class="video-thumbnail-container"><p>How to watch the restart</p></div></div>',
+    { url: 'https://help.afrihost.com/entry/watch-restart/', product: 'Fibre' }
+  );
+  assert.equal(only.length, 1);
+  assert.equal(only[0].text, 'steps in video');
+  assert.equal(only[0].title, 'How to watch the restart');
+  assert.equal(only[0].url, 'https://help.afrihost.com/entry/watch-restart/');
+
+  const mixed = Afrihelp.chunkArticle(fixture('prepaid-fibre.html'), {
+    url: 'https://help.afrihost.com/entry/how-to-sign-up-for-prepaid-fibre/',
+    product: 'Fibre'
+  });
+  const video = mixed.filter(function (chunk) { return chunk.text === 'steps in video'; });
+  const steps = mixed.find(function (chunk) { return chunk.text.includes('Navigate to the'); });
+  assert.equal(video.length, 1);
+  assert.ok(steps);
+  assert.equal(steps.text.includes('Complete My Order'), true);
+  assert.equal(steps.text === 'steps in video', false);
+});
+
+test('router models and products come from the title and topic', function () {
+  assert.equal(Afrihelp.routerModel('How to set up your Huawei WS5200 Fibre Router for a PPPoE connection'), 'Huawei WS5200');
+  assert.equal(Afrihelp.routerModel('How to set up your Huawei AX3 WS7100 V2 FOR PPPoE connection'), 'Huawei AX3 WS7100');
+  assert.equal(Afrihelp.routerModel('How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection'), 'TP-Link EX511');
+  assert.equal(Afrihelp.routerModel('How to set up a D-Link 825 Fibre Router for a PPPoE connection'), 'D-Link 825');
+  assert.equal(Afrihelp.routerModel('How to log into a router'), '');
+  assert.equal(Afrihelp.productForTopic('fibre-broadband'), 'Fibre');
+  assert.equal(Afrihelp.productForTopic('fixed-wireless-internet'), 'LTE');
+  assert.equal(Afrihelp.productForTopic('voip'), 'VoIP');
+  assert.equal(Afrihelp.productForTopic('domains-and-hosting', 'How to set up hosting'), 'Hosting');
+  assert.equal(Afrihelp.productForTopic('domains-and-hosting', 'How to transfer a domain'), 'Domains');
+  const chunk = Afrihelp.chunkArticle('<h1>How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection</h1><p>Use the PPPoE username.</p>', {
+    url: 'https://help.afrihost.com/entry/ex511/',
+    product: 'Fibre'
+  })[0];
+  assert.equal(chunk.router, 'TP-Link EX511');
+  assert.equal(chunk.product, 'Fibre');
+});
+
+test('public entry links are kept and the dev CMS is ignored', function () {
+  const html = fixture('openserve-setup.html') +
+    '<a href="https://www-dev-cms.afrihost.com/graphql">cms</a>' +
+    '<a href="/entry/how-to-log-into-a-router#video">video</a>';
+  const links = Afrihelp.helpLinks(html);
+  assert.equal(links.entries.includes('https://help.afrihost.com/entry/how-to-set-up-your-huawei-ws5200-fibre-router-for-a-pppoe-connection/'), true);
+  assert.equal(links.entries.includes('https://help.afrihost.com/entry/how-to-set-up-a-d-link-825-fibre-router-for-a-pppoe-connection/'), true);
+  assert.equal(links.entries.includes('https://help.afrihost.com/entry/how-to-log-into-a-router/'), true);
+  assert.equal(links.entries.some(function (url) { return url.includes('dev-cms') || url.includes('graphql'); }), false);
+  assert.equal(new Set(links.entries).size, links.entries.length);
+});
+
+test('robots.txt is checked and requests wait at least one second', function () {
+  assert.equal(Afrihelp.FETCH_GAP_MS >= 1000, true);
+  assert.equal(Afrihelp.gapWait(0, 5000), 0);
+  assert.equal(Afrihelp.gapWait(1000, 1200), 800);
+  assert.equal(Afrihelp.gapWait(1000, 2500), 0);
+  assert.equal(Afrihelp.robotsAllows('/entry/how-to-log-into-a-router/', ''), true);
+  assert.equal(Afrihelp.robotsAllows('/entry/how-to-log-into-a-router/', 'User-agent: *\nDisallow: /secret'), true);
+  assert.equal(Afrihelp.robotsAllows('/secret/page', 'User-agent: *\nDisallow: /secret'), false);
+  const ua = Afrihelp.CRAWL_UA;
+  assert.match(ua, /Afrihelp/);
+  assert.equal(Afrihelp.robotsAllows('/topic/fibre-broadband/', 'User-agent: *\nDisallow:\n\nUser-agent: ' + ua.split(' ')[0] + '\nDisallow: /topic'), false);
+});
+
+test('title matches outrank the same words buried in a long article', function () {
+  const buried = Afrihelp.chunkArticle(
+    '<h1>General notes</h1><p>pppoe ' + words(180, 'filler') + '</p>',
+    { url: 'https://help.afrihost.com/entry/general-notes/', product: 'Fibre' }
+  );
+  const titled = Afrihelp.chunkArticle(
+    '<h1>Where do I get my PPPoE username and password</h1><p>Open ClientZone.</p>',
+    { url: 'https://help.afrihost.com/entry/where-do-i-get-my-pppoe-username-and-password/', product: 'DSL' }
+  );
+  const hits = Afrihelp.retrieve(buried.concat(titled), 'pppoe', { limit: 2 });
+  assert.match(hits[0].title, /PPPoE username and password/);
+});
+
+function knowledgeChunks() {
+  return Afrihelp.chunkArticle(fixture('openserve-setup.html'), {
+    url: 'https://help.afrihost.com/entry/how-to-set-up-your-fibre-connection-openserve-and-vodacom/',
+    product: 'Fibre'
+  }).concat(Afrihelp.chunkArticle(fixture('pppoe-password.html'), {
+    url: 'https://help.afrihost.com/entry/where-do-i-get-my-pppoe-username-and-password/',
+    product: 'DSL'
+  })).concat(Afrihelp.chunkArticle(fixture('log-into-router.html'), {
+    url: 'https://help.afrihost.com/entry/how-to-log-into-a-router/',
+    product: 'DSL'
+  })).concat(Afrihelp.chunkArticle(fixture('prepaid-fibre.html'), {
+    url: 'https://help.afrihost.com/entry/how-to-sign-up-for-prepaid-fibre/',
+    product: 'Fibre'
+  })).concat(Afrihelp.chunkArticle(
+    '<h1>How to set up your Huawei AX3 WS7100 Fibre Router for a PPPoE connection</h1><p>Enter the PPPoE username and password on the WAN page.</p>',
+    { url: 'https://help.afrihost.com/entry/how-to-set-up-your-huawei-ax3-ws7100-fibre-router-for-pppoe-connection/', product: 'Fibre' }
+  )).concat(Afrihelp.chunkArticle(
+    '<h1>How to activate your Openserve fibre connection</h1><p>Activation starts once the router is online.</p>',
+    { url: 'https://help.afrihost.com/entry/how-to-activate-your-openserve-ttconnect-unifybrfibre-and-vodacom-fibre-connection/', product: 'Fibre' }
+  )).concat(Afrihelp.chunkArticle(
+    '<h1>How to create a hosting package</h1><ol><li>Open the hosting control panel.</li><li>Choose a package.</li></ol>',
+    { url: 'https://help.afrihost.com/entry/how-to-create-a-hosting-package/', product: 'Hosting' }
+  )).concat(Afrihelp.chunkArticle(
+    '<h1>LTE signal lost</h1><p>The radio is not connecting even when the lights are on.</p>',
+    { url: 'https://help.afrihost.com/entry/lte-signal-lost/', product: 'LTE' }
+  ));
+}
+
+test('an Openserve client with a new router and no internet gets the setup, PPPoE, and login articles', function () {
+  const hits = Afrihelp.retrieve(knowledgeChunks(), 'Openserve client, new router, no internet', { limit: 8 });
+  const titles = hits.map(function (hit) { return hit.title; });
+  assert.equal(titles.some(function (title) { return /set up your fibre connection/i.test(title) && /openserve/i.test(title) && /vodacom/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return /pppoe username and password/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return /log into a router/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return /hosting package/i.test(title); }), false);
+});
+
+test('someone who has never logged into the router gets exactly one step', function () {
+  const query = 'I have never logged into my router';
+  const hits = Afrihelp.retrieve(knowledgeChunks(), query, { limit: 8 });
+  const steps = Afrihelp.stepsForReply(query, hits);
+  assert.equal(steps.length, 1);
+  assert.match(steps[0], /underneath the router/i);
+  assert.doesNotMatch(steps[0], /paper clip|factory settings/i);
+  const prompt = Afrihelp.buildPrompt({
+    verified: true,
+    messages: [{ from: 'client', text: query }],
+    sources: [{
+      kind: 'help',
+      title: 'How to log into a router',
+      url: 'https://help.afrihost.com/entry/how-to-log-into-a-router/',
+      excerpt: steps[0],
+      steps: steps
+    }]
+  });
+  const lines = prompt.user.split('\n').filter(function (line) { return /^\d+\.\s/.test(line); });
+  assert.equal(lines.length, 1);
+  assert.match(prompt.user, /Give exactly this one step/);
+  assert.match(prompt.user, /underneath the router/i);
+});
+
+test('a hosting question does not return fibre articles, and a fibre question does not return hosting ones', function () {
+  const chunks = knowledgeChunks().concat(Afrihelp.chunkArticle(
+    '<h1>Fibre line password</h1><p>Reset the fibre service password in ClientZone.</p>',
+    { url: 'https://help.afrihost.com/entry/fibre-line-password/', product: 'Fibre' }
+  ), Afrihelp.chunkArticle(
+    '<h1>Hosting password</h1><p>Reset the hosting service password in ClientZone.</p>',
+    { url: 'https://help.afrihost.com/entry/hosting-password/', product: 'Hosting' }
+  ));
+  const hosting = Afrihelp.retrieve(chunks, 'where is my password', { product: 'Hosting', limit: 8 });
+  const fibre = Afrihelp.retrieve(chunks, 'where is my password', { product: 'Fibre', limit: 8 });
+  assert.ok(hosting.length);
+  assert.ok(fibre.length);
+  assert.equal(hosting.some(function (hit) { return hit.product === 'Fibre'; }), false);
+  assert.equal(fibre.some(function (hit) { return hit.product === 'Hosting'; }), false);
+  const asked = Afrihelp.retrieve(chunks, 'How do I set up hosting for my website?', { limit: 8 });
+  const line = Afrihelp.retrieve(chunks, 'My fibre line will not come online', { limit: 8 });
+  assert.equal(asked.some(function (hit) { return hit.product === 'Fibre'; }), false);
+  assert.equal(line.some(function (hit) { return hit.product === 'Hosting'; }), false);
+});
