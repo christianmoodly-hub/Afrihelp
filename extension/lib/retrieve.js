@@ -153,7 +153,7 @@
     return score;
   }
 
-  function titleBoost(index, doc, queryTokens, originalText) {
+  function titleBoost(index, doc, queryTokens, originalText, expandedText) {
     var present = {};
     doc.titleTokens.forEach(function (token) { present[token] = 1; });
     var score = 0;
@@ -165,6 +165,9 @@
       var queryHit = pair.some(function (phrase) { return originalText.indexOf(phrase) !== -1; });
       if (titleHit && queryHit) score += 8;
     });
+    if (expandedText.indexOf('username and password') !== -1 && doc.expandedTitle.indexOf('username and password') !== -1) {
+      score += 10;
+    }
     return score;
   }
 
@@ -174,8 +177,9 @@
     var limit = options.limit || 8;
     var product = wantedProduct(query, options).toLowerCase();
     var originalText = normalize(query);
+    var expandedText = expandQuery(query);
     var originalTokens = tokenize(originalText);
-    var expandedTokens = tokenize(expandQuery(query));
+    var expandedTokens = tokenize(expandedText);
     var weighted = [];
     var seenToken = {};
     originalTokens.forEach(function (token) {
@@ -193,7 +197,7 @@
     index.docs.forEach(function (doc) {
       var chunkProduct = String(doc.chunk.product || '');
       if (product && chunkProduct.toLowerCase() !== product) return;
-      var score = bm25(index, doc, weighted) + titleBoost(index, doc, originalTokens, originalText);
+      var score = bm25(index, doc, weighted) + titleBoost(index, doc, originalTokens, originalText, expandedText);
       if (!namedModel && doc.chunk.router) score *= 0.55;
       if (score <= 0) return;
       ranked.push({

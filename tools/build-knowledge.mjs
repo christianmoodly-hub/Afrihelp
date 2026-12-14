@@ -151,13 +151,13 @@ while (cursor < entryQueue.length) {
   const topic = Afrihelp.backLinkTopic(html);
   const product = Afrihelp.productForTopic(topic, title) || discovered;
   const router = Afrihelp.routerModel(title);
+  Afrihelp.helpLinks(html).entries.forEach(function (link) { queueEntry(link, product); });
   if (!title || title === 'Untitled') continue;
   articleChunks.forEach(function (chunk) {
     chunk.product = product;
     chunk.router = router;
   });
   chunks.push.apply(chunks, articleChunks);
-  Afrihelp.helpLinks(html).entries.forEach(function (link) { queueEntry(link, product); });
   console.log(cursor + '/' + entryQueue.length, title || url);
   if (cursor % 25 === 0) {
     writeIndex(chunks, fetchedAt);

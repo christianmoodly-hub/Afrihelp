@@ -241,3 +241,33 @@ test('a hosting question does not return fibre articles, and a fibre question do
   assert.equal(asked.some(function (hit) { return hit.product === 'Fibre'; }), false);
   assert.equal(line.some(function (hit) { return hit.product === 'Hosting'; }), false);
 });
+
+test('the built Help Centre index passes the three acceptance chats', function () {
+  const file = path.join(root, 'extension', 'knowledge', 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(index.chunks.length > 100);
+  const openserve = Afrihelp.retrieve(index.chunks, 'Openserve client, new router, no internet', { limit: 8 });
+  const titles = openserve.map(function (hit) { return hit.title; });
+  assert.equal(titles.some(function (title) { return /set up your fibre connection/i.test(title) && /openserve/i.test(title) && /vodacom/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return /pppoe username and password/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return /log into a router/i.test(title); }), true);
+  assert.equal(titles.some(function (title) { return hitProduct(openserve, title) === 'Hosting'; }), false);
+
+  const never = 'I have never logged into my router';
+  const loginHits = Afrihelp.retrieve(index.chunks, never, { limit: 8 });
+  const steps = Afrihelp.stepsForReply(never, loginHits);
+  assert.equal(steps.length, 1);
+  assert.match(steps[0], /underneath the router/i);
+
+  const hosting = Afrihelp.retrieve(index.chunks, 'How do I set up hosting for my website?', { limit: 8 });
+  const fibre = Afrihelp.retrieve(index.chunks, 'My fibre line will not come online', { limit: 8 });
+  assert.ok(hosting.length);
+  assert.ok(fibre.length);
+  assert.equal(hosting.some(function (hit) { return hit.product === 'Fibre'; }), false);
+  assert.equal(fibre.some(function (hit) { return hit.product === 'Hosting'; }), false);
+});
+
+function hitProduct(hits, title) {
+  const hit = hits.find(function (item) { return item.title === title; });
+  return hit ? hit.product : '';
+}
