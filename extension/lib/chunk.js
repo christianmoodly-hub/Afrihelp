@@ -388,14 +388,168 @@
     });
   }
 
+  var TERMS_PRODUCT = {
+    general: 'General',
+    fibre: 'Fibre',
+    wireless: 'LTE',
+    voip: 'VoIP',
+    'dsl-data': 'DSL',
+    'dsl-lines': 'DSL',
+    'air-mobile-legacy': 'AirMobile',
+    glossary: 'Glossary'
+  };
+
+  function stripBannerText(value) {
+    return String(value || '')
+      .replace(/^\s*(?:notice|alert|banner)\s*:\s*.+$/gim, '')
+      .replace(/\b(?:scheduled maintenance|installation delay)\b[^.?!]*[.?!]?/gi, function (match) {
+        // Keep legal clause mentions; drop short standalone banner lines.
+        return match.length > 120 ? match : '';
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stripPdfLinks(html) {
+    return String(html || '')
+      .replace(/<a\b[^>]*href=["'][^"']*\.pdf[^"']*["'][^>]*>[\s\S]*?<\/a>/gi, '')
+      .replace(/href=["'][^"']*\.pdf[^"']*["']/gi, 'href=""');
+  }
+
+  function stripBannerHtml(html) {
+    return String(html || '')
+      .replace(/<(?:div|section|aside|p)\b[^>]*(?:banner|site-notice|announcement|promo-notice|alert-bar)[^>]*>[\s\S]*?<\/(?:div|section|aside|p)>/gi, ' ');
+  }
+
+  function listItemsFromMarkup(html) {
+    return listItems(stripPdfLinks(html));
+  }
+
+  function parseNuxtData(html) {
+    var match = String(html || '').match(/id="__NUXT_DATA__">(\[[\s\S]*?\])<\/script>/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[1]);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function resolveNuxt(data, idx, depth, seen) {
+    if (depth > 80) return null;
+    if (!Array.isArray(data) || typeof idx !== 'number' || idx < 0 || idx >= data.length) return idx;
+    if (seen[idx]) return null;
+    seen[idx] = 1;
+    var value = data[idx];
+    if (Array.isArray(value)) {
+      if (value.length && typeof value[0] === 'string' && /^(?:Reactive|ShallowReactive|ref|Ref)$/.test(value[0])) {
+        return resolveNuxt(data, value[1], depth + 1, seen);
+      }
+      return value.map(function (item) {
+        return typeof item === 'number' ? resolveNuxt(data, item, depth + 1, Object.assign({}, seen)) : item;
+      });
+    }
+    if (value && typeof value === 'object') {
+      var out = {};
+      Object.keys(value).forEach(function (key) {
+        var child = value[key];
+        out[key] = typeof child === 'number' ? resolveNuxt(data, child, depth + 1, Object.assign({}, seen)) : child;
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function termsEntryFromHtml(html) {
+    var data = parseNuxtData(html);
+    if (!data || !data.length) return null;
+    var root = resolveNuxt(data, 0, 0, {});
+    var bags = [];
+    if (root && root.data && typeof root.data === 'object') bags.push(root.data);
+    if (root && root.pinia && typeof root.pinia === 'object') bags.push(root.pinia);
+    var i;
+    for (i = 0; i < bags.length; i++) {
+      var bag = bags[i];
+      var key;
+      for (key in bag) {
+        if (!Object.prototype.hasOwnProperty.call(bag, key)) continue;
+        if (key.indexOf('term-') !== 0) continue;
+        var entryBag = bag[key];
+        if (entryBag && entryBag.entry) return entryBag.entry;
+      }
+    }
+    return null;
+  }
+
+  function productForTermsSlug(slug) {
+    var key = String(slug || '').toLowerCase();
+    return TERMS_PRODUCT[key] || 'General';
+  }
+
+  function chunkTermsBlocks(blocks, meta) {
+    meta = meta || {};
+    var chunks = [];
+    (blocks || []).forEach(function (block) {
+      var clause = Number(block.sortOrder) || (chunks.length + 1);
+      var title = String(block.title || 'Clause ' + clause).replace(/\s+/g, ' ').trim();
+      var markup = stripBannerHtml(stripPdfLinks(block.markup || ''));
+      var items = listItemsFromMarkup(markup);
+      if (!items.length) {
+        var prose = stripBannerText(innerText(markup));
+        if (!prose) return;
+        chunks.push(makeChunk(meta, clause + '. ' + title, clause + '. ' + title + '\n' + prose));
+        return;
+      }
+      items.forEach(function (item, index) {
+        var text = stripBannerText(item);
+        if (!text) return;
+        // Skip leftover provider PDF link-only rows.
+        if (/^https?:\/\//i.test(text) && /\.pdf\b/i.test(text)) return;
+        if (/standard terms and conditions/i.test(text) && text.length < 80) return;
+        var number = clause + '.' + (index + 1);
+        chunks.push(makeChunk(
+          meta,
+          number + ' ' + title,
+          number + ' ' + title + '\n' + text
+        ));
+      });
+    });
+    return chunks;
+  }
+
+  function chunkTermsPage(html, meta) {
+    meta = meta || {};
+    var entry = termsEntryFromHtml(html);
+    var slug = meta.slug || (entry && entry.slug) || '';
+    var product = meta.product || productForTermsSlug(slug);
+    var title = (entry && entry.title) || meta.title || ('Afrihost terms: ' + slug);
+    var url = meta.url || '';
+    var pageMeta = {
+      title: String(title).replace(/\.$/, ''),
+      url: url,
+      product: product,
+      router: '',
+      fetchedAt: meta.fetchedAt || ''
+    };
+    if (entry && Array.isArray(entry.content) && entry.content.length) {
+      return chunkTermsBlocks(entry.content, pageMeta);
+    }
+    // Fallback: treat cleaned page HTML as one article body.
+    var cleaned = stripBannerHtml(stripPdfLinks(String(html || '')));
+    return chunkArticle(cleaned, pageMeta);
+  }
+
   root.Afrihelp.FETCH_GAP_MS = FETCH_GAP_MS;
   root.Afrihelp.CRAWL_UA = CRAWL_UA;
   root.Afrihelp.gapWait = gapWait;
   root.Afrihelp.routerModel = routerModel;
   root.Afrihelp.productForTopic = productForTopic;
+  root.Afrihelp.productForTermsSlug = productForTermsSlug;
   root.Afrihelp.chunkArticle = chunkArticle;
+  root.Afrihelp.chunkTermsPage = chunkTermsPage;
   root.Afrihelp.helpLinks = helpLinks;
   root.Afrihelp.backLinkTopic = backLinkTopic;
   root.Afrihelp.robotsAllows = robotsAllows;
   root.Afrihelp.wordCount = wordCount;
+  root.Afrihelp.stripPdfLinks = stripPdfLinks;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

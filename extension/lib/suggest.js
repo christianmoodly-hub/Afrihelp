@@ -62,9 +62,8 @@
           site = [];
         }
         try {
-          // Trainer notes are secondary and hard-filtered by product.
+          // Trainer notes are secondary and hard-filtered by product + relevance.
           library = Afrihelp.searchEntries(await loadPack(), Afrihelp.helpQuery(query), message.product || '')
-            .filter(function (hit) { return hit.score >= 2; })
             .slice(0, 2);
         } catch (error) {
           helpError = helpError || failureText(error);
@@ -72,8 +71,18 @@
       }
     }
 
+    var topHelpScore = help && help[0] && help[0].score != null ? Number(help[0].score) : 0;
+    var lowConfidence = !!(help && help.length && !Afrihelp.isConfident(topHelpScore));
     var sources = (help || []).map(function (article) {
-      return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '', steps: article.steps || [] };
+      return {
+        kind: 'help',
+        title: article.title,
+        url: article.url,
+        score: article.score == null ? '' : article.score,
+        excerpt: article.excerpt || article.snippet || '',
+        steps: article.steps || [],
+        lowConfidence: !!article.lowConfidence || lowConfidence
+      };
     }).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
     })).concat(library.map(function (hit) {
@@ -87,7 +96,9 @@
         excerpt: entry.fix || ''
       };
     }));
-    sources = Afrihelp.selectSources(sources, stage);
+    var displaySources = Afrihelp.selectSources(sources, stage);
+    // Below the threshold, keep sources for the UI/debug but do not feed them to the model.
+    var promptSources = lowConfidence ? [] : displaySources;
 
     var built = Afrihelp.buildPrompt({
       messages: message.messages || [],
@@ -98,7 +109,7 @@
       closing: !!message.closing,
       signoff: !!message.signoff,
       crm: crm,
-      sources: sources
+      sources: promptSources
     });
 
     var route = Afrihelp.routeFor(analysis);
@@ -116,7 +127,7 @@
         draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
         rawDraft = draft;
       } else {
-        if (message.onSources) message.onSources(sources);
+        if (message.onSources) message.onSources(displaySources);
         var result = await Afrihelp.callOllama(modelSettings(message, {
           onDelta: function (text) {
             if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
@@ -144,7 +155,10 @@
       thirdParty: built.thirdParty,
       system: built.system,
       prompt: built.user,
-      sources: sources,
+      sources: displaySources,
+      lowConfidence: lowConfidence,
+      threshold: Afrihelp.RELEVANCE_THRESHOLD,
+      topScore: topHelpScore || '',
       timings: timings
     };
   }
@@ -185,7 +199,8 @@
   async function searchHelp(query, product) {
     if (!query || query.length < 3) return [];
     var hits = Afrihelp.retrieve(await loadKnowledge(), query, { product: product || '', limit: 8 });
-    var steps = Afrihelp.stepsForReply(query, hits);
+    var confident = !!(hits[0] && Afrihelp.isConfident(hits[0].score));
+    var steps = confident ? Afrihelp.stepsForReply(query, hits) : [];
     if (steps.length === 1) {
       var owner = null;
       hits.forEach(function (hit) {
@@ -201,7 +216,8 @@
         url: hit.url,
         score: hit.score,
         excerpt: String(excerpt || '').slice(0, 1800),
-        steps: replySteps
+        steps: replySteps,
+        lowConfidence: !confident
       };
     });
   }

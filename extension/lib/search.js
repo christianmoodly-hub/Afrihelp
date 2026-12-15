@@ -28,6 +28,9 @@
     ].join(' ');
   }
 
+  // Require several overlapping tokens so unrelated pack notes stay hidden.
+  var TRAINER_MIN_SCORE = 6;
+
   function searchEntries(entries, query, product) {
     var words = tokens(query);
     var wanted = String(product || '').trim();
@@ -38,12 +41,16 @@
       if (wanted && !matches(wanted, entry.product || '')) return null;
       var text = haystack(entry).toLowerCase();
       var score = 0;
+      var hits = 0;
       words.forEach(function (word) {
-        if (text.indexOf(word) !== -1) score += word.length > 5 ? 2 : 1;
+        if (text.indexOf(word) === -1) return;
+        hits += 1;
+        score += word.length > 5 ? 2 : 1;
       });
+      if (hits < 2) return null;
       if (wanted && String(entry.product || '').toLowerCase() === wanted.toLowerCase()) score += 3;
       return { entry: entry, score: score };
-    }).filter(function (item) { return item && item.score > 0; });
+    }).filter(function (item) { return item && item.score >= TRAINER_MIN_SCORE; });
     ranked.sort(function (a, b) { return b.score - a.score; });
     return ranked.slice(0, 5);
   }
@@ -61,6 +68,7 @@
     return unique.slice(0, 12).join(' ');
   }
 
+  root.Afrihelp.TRAINER_MIN_SCORE = TRAINER_MIN_SCORE;
   root.Afrihelp.tokens = tokens;
   root.Afrihelp.searchEntries = searchEntries;
   root.Afrihelp.helpQuery = helpQuery;

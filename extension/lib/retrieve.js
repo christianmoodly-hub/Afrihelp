@@ -44,8 +44,15 @@
     'Home network': { 'Home network': 1, Fibre: 1, DSL: 1, Hardware: 1 },
     Network: { Network: 1, Fibre: 1, LTE: 1 },
     Security: { Security: 1 },
-    Other: { Other: 1 }
+    Other: { Other: 1 },
+    General: { General: 1, Fibre: 1, DSL: 1, LTE: 1, VoIP: 1, AirMobile: 1, Billing: 1 },
+    Glossary: { Glossary: 1, General: 1, Fibre: 1, DSL: 1, LTE: 1, VoIP: 1, AirMobile: 1 }
   };
+
+  // Calibrated on replay fixtures plus the Phase 2.2 confidence queries.
+  // Strong matches (Openserve setup, Slow Fibre Speeds, Wi-Fi name change) land above this.
+  // Weak / mismatched hits (router admin password vs Wi-Fi password articles) land below it.
+  var RELEVANCE_THRESHOLD = 24;
 
   var INTENTS = [
     {
@@ -62,6 +69,24 @@
         /pppoe username and password/i
       ],
       phrases: ['pppoe', 'openserve', 'no internet']
+    },
+    {
+      id: 'ont-lights',
+      test: /red\s+light|ont\b|box\s+on\s+the\s+wall|lights?\s+on\s+the\s+(?:box|ont|wall)/i,
+      boost: [/ont lights and their meanings/i, /what is a fibre ont/i],
+      phrases: ['ont', 'red light']
+    },
+    {
+      id: 'wifi-name',
+      test: /wifi\s+name|wi-?fi\s+name|change\s+(?:my\s+)?ssid|ssid\s+name/i,
+      boost: [/wifi name and password/i, /ssid/i],
+      phrases: ['wifi name', 'ssid']
+    },
+    {
+      id: 'fibre-slow',
+      test: /fibre\s+is\s+slow|slow\s+fibre|speeds?\s+are\s+slow|slow\s+speeds?/i,
+      boost: [/slow fibre speeds/i],
+      phrases: ['slow fibre', 'slow speeds']
     }
   ];
 
@@ -299,6 +324,19 @@
     return /\bmesh\b|\bextender\b|\brepeater\b|\bdeco\b/i.test(blob);
   }
 
+  function wantsRouterAdminAccess(query) {
+    return /settings\s+page|can'?t\s+get\s+into|cannot\s+get\s+into|admin\s+password|router\s+password|get\s+into\s+the\s+settings/i.test(String(query || ''));
+  }
+
+  function isWifiCredentialArticle(doc) {
+    var blob = String(doc.chunk.title || '') + ' ' + String(doc.chunk.url || '');
+    return /\bssid\b|wifi password|wi-?fi password|wifi name|wi-?fi name/i.test(blob);
+  }
+
+  function isConfident(score) {
+    return Number(score) >= RELEVANCE_THRESHOLD;
+  }
+
   function retrieve(indexOrChunks, query, options) {
     options = options || {};
     var index = indexOrChunks && indexOrChunks.docs ? indexOrChunks : prepareKnowledge(indexOrChunks || []);
@@ -330,6 +368,7 @@
       score += intentBoost(doc, query);
       if (!namedModel && doc.chunk.router) score *= 0.55;
       if (!meshOk && isMeshArticle(doc)) score *= 0.12;
+      if (wantsRouterAdminAccess(query) && isWifiCredentialArticle(doc)) score *= 0.2;
       if (score <= 0) return;
       ranked.push({
         title: doc.chunk.title,
@@ -357,7 +396,11 @@
   }
 
   function needsGuidedSteps(query) {
-    return /not\s+technical|i'?m\s+not\s+tech|never\s+done\s+(?:it|this|that)|never\s+logged|haven'?t\s+logged|have\s+not\s+logged|not\s+logged\s+in|how\s+do\s+i\b|guide\s+me|walk\s+me\s+through|show\s+me\s+how/i.test(String(query || ''));
+    var text = String(query || '');
+    var noInternet = /no\s+internet|not\s+connecting|offline|no\s+connection|line\s+is\s+down/i.test(text);
+    var neverLoggedIn = /never\s+logged|haven'?t\s+logged|have\s+not\s+logged|not\s+logged\s+in|never\s+done\s+(?:it|this|that)/i.test(text);
+    var notTechnical = /not\s+technical|i'?m\s+not\s+tech|guide\s+me|walk\s+me\s+through/i.test(text);
+    return noInternet || neverLoggedIn || notTechnical;
   }
 
   function isRealStep(line) {
@@ -408,6 +451,8 @@
     return top ? numberedSteps(top.text) : [];
   }
 
+  root.Afrihelp.RELEVANCE_THRESHOLD = RELEVANCE_THRESHOLD;
+  root.Afrihelp.isConfident = isConfident;
   root.Afrihelp.expandQuery = expandQuery;
   root.Afrihelp.buildQuery = buildQuery;
   root.Afrihelp.productMatches = productMatches;

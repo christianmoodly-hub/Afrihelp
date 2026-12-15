@@ -52,7 +52,7 @@
   var ui = {
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
-    previewSources: null, writingSince: null, firstTokenSeconds: null,
+    previewSources: null, writingSince: null, firstTokenSeconds: null, lowConfidence: false,
     modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null
   };
   var QUICK_MACROS = [
@@ -302,14 +302,16 @@
   function sourcePreviewHtml() {
     if (!ui.previewSources) return '';
     if (!ui.previewSources.length) return '<p class="src"><span class="badge warn">No source found</span></p>';
-    return ui.previewSources.map(function (source) {
-      var title = source.title || 'Untitled';
-      var heading = source.url
-        ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>'
-        : esc(title);
-      var excerpt = Afrihelp.redact(String(source.excerpt || '')).slice(0, 300);
-      return '<p class="src"><b>' + heading + '</b></p>' + (excerpt ? '<p class="src">' + esc(excerpt) + '</p>' : '');
-    }).join('');
+    var low = ui.previewSources.some(function (source) { return source.lowConfidence; }) || !!ui.lowConfidence;
+    return (low ? '<p class="src"><span class="badge warn">Low-confidence source</span></p>' : '') +
+      ui.previewSources.map(function (source) {
+        var title = source.title || 'Untitled';
+        var heading = source.url
+          ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>'
+          : esc(title);
+        var excerpt = Afrihelp.redact(String(source.excerpt || '')).slice(0, 300);
+        return '<p class="src"><b>' + heading + '</b></p>' + (excerpt ? '<p class="src">' + esc(excerpt) + '</p>' : '');
+      }).join('');
   }
 
   function suggestionInner() {
@@ -355,6 +357,8 @@
 
   function debugHtml(debug) {
     var timings = debug.timings || {};
+    var threshold = debug.threshold == null ? Afrihelp.RELEVANCE_THRESHOLD : debug.threshold;
+    var topScore = debug.topScore == null || debug.topScore === '' ? 'n/a' : debug.topScore;
     var sources = (debug.sources || []).map(function (source) {
       var score = source.score == null || source.score === '' ? 'n/a' : source.score;
       var link = source.url ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(source.title || source.url) + '</a>' : esc(source.title || 'Untitled');
@@ -367,6 +371,8 @@
       ' · first token ' + firstToken;
     return '<details class="debug"><summary>Debug</summary>' +
       '<p class="stage-line">Stage: <b>' + esc(stageLabel(debug.stage)) + '</b></p>' +
+      '<p class="src">Relevance score ' + esc(topScore) + ' · threshold ' + esc(threshold) +
+        (debug.lowConfidence ? ' · <span class="badge warn">Low-confidence source</span>' : '') + '</p>' +
       sources +
       '<p class="src">' + esc(timingText) + '</p>' +
       '<pre>' + esc((debug.system || '') + '\n\n' + (debug.prompt || '')) + '</pre>' +
@@ -379,6 +385,9 @@
     var timings = debug.timings || {};
     var lines = [
       'Stage: ' + (debug.stage || ''),
+      'Relevance score: ' + (debug.topScore == null || debug.topScore === '' ? 'n/a' : debug.topScore),
+      'Relevance threshold: ' + (debug.threshold == null ? Afrihelp.RELEVANCE_THRESHOLD : debug.threshold),
+      'Low-confidence source: ' + (debug.lowConfidence ? 'yes' : 'no'),
       'prompt_eval_count: ' + (timings.prompt_eval_count || 0),
       'prompt_eval_duration: ' + (timings.prompt_eval_duration || 0),
       'eval_count: ' + (timings.eval_count || 0),
@@ -544,7 +553,7 @@
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '' };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -567,7 +576,8 @@
       debug: ui.debug,
       previewSources: ui.previewSources,
       firstTokenSeconds: ui.firstTokenSeconds,
-      lastClientKey: previous.lastClientKey || ''
+      lastClientKey: previous.lastClientKey || '',
+      lowConfidence: !!ui.lowConfidence
     };
   }
   function loadContext(index) {
@@ -586,6 +596,7 @@
     ui.debug = ctx.debug || null;
     ui.previewSources = ctx.previewSources || null;
     ui.firstTokenSeconds = ctx.firstTokenSeconds == null ? null : ctx.firstTokenSeconds;
+    ui.lowConfidence = !!ctx.lowConfidence;
     ui.writingSince = null;
   }
   function latestClientKey(messages) {
@@ -751,6 +762,7 @@
     ui.localHits = [];
     ui.noRecord = false;
     ui.previewSources = null;
+    ui.lowConfidence = false;
     ui.writingSince = null;
     ui.firstTokenSeconds = null;
     stopWritingClock();
@@ -779,6 +791,7 @@
         onSources: function (sources) {
           if (token !== suggestToken || S.active !== slot) return;
           ui.previewSources = sources || [];
+          ui.lowConfidence = !!(sources || []).some(function (source) { return source.lowConfidence; });
           startWritingClock();
           showDrafts();
         },
@@ -800,6 +813,7 @@
     ui.writingSince = null;
     response = response || { ok: false, error: 'No reply came back.' };
     ui.help = response.help || [];
+    ui.lowConfidence = !!response.lowConfidence;
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
     var timings = response.timings || {};
@@ -809,6 +823,9 @@
       system: response.system || '',
       prompt: response.prompt || '',
       sources: response.sources || [],
+      lowConfidence: !!response.lowConfidence,
+      threshold: response.threshold == null ? Afrihelp.RELEVANCE_THRESHOLD : response.threshold,
+      topScore: response.topScore == null ? '' : response.topScore,
       timings: timings
     };
     if (response.draft) {

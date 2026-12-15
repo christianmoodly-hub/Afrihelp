@@ -239,9 +239,12 @@ test('stepsForReply keeps real numbered steps and drops titles and link lists', 
   assert.equal(steps[1], 'Enter your routers IP address in the search bar.');
   assert.equal(steps.some(function (step) { return /^how to\b/i.test(step); }), false);
   assert.equal(steps.some(function (step) { return /read this article/i.test(step); }), false);
-  const guided = Afrihelp.stepsForReply('how do I log in, guide me', hits);
+  const guided = Afrihelp.stepsForReply('guide me, I am not technical', hits);
   assert.equal(guided.length, 1);
   assert.match(guided[0], /wifi|wi-fi|network cable/i);
+  const wifiName = Afrihelp.stepsForReply('how do I change my wifi name', hits);
+  assert.equal(Afrihelp.needsGuidedSteps('how do I change my wifi name'), false);
+  assert.equal(wifiName[0], 'Connect to the router via WiFi or network cable.');
 });
 
 test('buildQuery uses the last client messages and status, never the instruction', function () {
@@ -344,12 +347,63 @@ test('the Openserve new-router regression chat ranks the setup articles above me
 
 test('trainer notes are hard-filtered by product', function () {
   const pack = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'pack.json'), 'utf8'));
-  const fibre = Afrihelp.searchEntries(pack.entries, 'password setup router internet', 'Fibre');
-  const hosting = Afrihelp.searchEntries(pack.entries, 'password setup website', 'Hosting');
+  const fibre = Afrihelp.searchEntries(pack.entries, Afrihelp.helpQuery('cancel fibre notice period fee'), 'Fibre');
+  const hosting = Afrihelp.searchEntries(pack.entries, Afrihelp.helpQuery('hosting website package control panel'), 'Hosting');
   assert.ok(fibre.length);
   assert.equal(fibre.some(function (hit) { return hit.entry.product === 'Hosting'; }), false);
   assert.ok(hosting.length);
   assert.equal(hosting.some(function (hit) { return hit.entry.product === 'Fibre'; }), false);
+});
+
+test('unrelated trainer notes stay hidden behind the higher relevance bar', function () {
+  const pack = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'pack.json'), 'utf8'));
+  const weak = Afrihelp.searchEntries(pack.entries, Afrihelp.helpQuery('please help account'), 'Fibre');
+  assert.equal(weak.length, 0);
+});
+
+test('confidence queries match the calibrated threshold', function () {
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'index.json'), 'utf8'));
+  assert.equal(Afrihelp.RELEVANCE_THRESHOLD, 24);
+
+  const weak = Afrihelp.retrieve(index.chunks, "my router password doesn't work and I can't get into the settings page", { limit: 5 });
+  assert.ok(weak.length);
+  assert.equal(Afrihelp.isConfident(weak[0].score), false);
+
+  const slow = Afrihelp.retrieve(index.chunks, 'my fibre is slow', { product: 'Fibre', limit: 5 });
+  assert.match(slow[0].title, /slow fibre speeds/i);
+  assert.equal(Afrihelp.isConfident(slow[0].score), true);
+
+  const red = Afrihelp.retrieve(index.chunks, 'red light on the box on the wall', { product: 'Fibre', limit: 5 });
+  assert.match(red[0].title, /ont lights and their meanings/i);
+  assert.equal(Afrihelp.isConfident(red[0].score), true);
+
+  const wifi = Afrihelp.retrieve(index.chunks, 'how do I change my wifi name', { limit: 5 });
+  assert.match(wifi[0].title, /wifi name and password|ssid/i);
+  assert.equal(Afrihelp.isConfident(wifi[0].score), true);
+  assert.equal(Afrihelp.needsGuidedSteps('how do I change my wifi name'), false);
+  const wifiSteps = Afrihelp.stepsForReply('how do I change my wifi name', wifi);
+  assert.ok(wifiSteps.length);
+  assert.doesNotMatch(wifiSteps[0], /^connect your phone or laptop/i);
+});
+
+test('terms pages chunk by clause number and skip provider PDFs', function () {
+  const chunks = Afrihelp.chunkTermsPage(fixture('fibre-terms.html'), {
+    url: 'https://www.afrihost.com/terms-and-conditions/fibre',
+    slug: 'fibre',
+    fetchedAt: '2026-12-15T00:00:00.000Z'
+  });
+  assert.ok(chunks.length >= 4);
+  assert.equal(chunks[0].product, 'Fibre');
+  assert.match(chunks[0].text, /^1\.1 /);
+  assert.equal(chunks.some(function (chunk) { return /\.pdf\b/i.test(chunk.text); }), false);
+  assert.equal(chunks.some(function (chunk) { return /scheduled maintenance|installation delay/i.test(chunk.text); }), false);
+  assert.equal(chunks.some(function (chunk) { return /^8\.1 /.test(chunk.text) && /notice period/i.test(chunk.text); }), true);
+
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'index.json'), 'utf8'));
+  const terms = index.chunks.filter(function (chunk) { return /terms-and-conditions/i.test(chunk.url || ''); });
+  assert.ok(terms.length > 100);
+  assert.equal(terms.some(function (chunk) { return chunk.product === 'Fibre' && /^8\./.test(chunk.section || chunk.text); }), true);
+  assert.equal(terms.some(function (chunk) { return /\.pdf\b/i.test(chunk.text); }), false);
 });
 
 function hitProduct(hits, title) {
