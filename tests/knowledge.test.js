@@ -9,7 +9,8 @@ const Afrihelp = loadAfrihelp([
   'extension/lib/chat.js',
   'extension/lib/prompt.js',
   'extension/lib/chunk.js',
-  'extension/lib/retrieve.js'
+  'extension/lib/retrieve.js',
+  'extension/lib/search.js'
 ].map(function (file) { return path.join(root, file); }));
 
 function fixture(name) {
@@ -198,13 +199,13 @@ test('an Openserve client with a new router and no internet gets the setup, PPPo
   assert.equal(titles.some(function (title) { return /hosting package/i.test(title); }), false);
 });
 
-test('someone who has never logged into the router gets exactly one step', function () {
-  const query = 'I have never logged into my router';
+test('someone who has never logged into the router gets exactly one Wi-Fi step', function () {
+  const query = 'I have never logged into my router, please guide me';
   const hits = Afrihelp.retrieve(knowledgeChunks(), query, { limit: 8 });
   const steps = Afrihelp.stepsForReply(query, hits);
   assert.equal(steps.length, 1);
-  assert.match(steps[0], /underneath the router/i);
-  assert.doesNotMatch(steps[0], /paper clip|factory settings/i);
+  assert.match(steps[0], /wifi|wi-fi|network cable/i);
+  assert.doesNotMatch(steps[0], /paper clip|factory settings|how to set up/i);
   const prompt = Afrihelp.buildPrompt({
     verified: true,
     messages: [{ from: 'client', text: query }],
@@ -219,7 +220,49 @@ test('someone who has never logged into the router gets exactly one step', funct
   const lines = prompt.user.split('\n').filter(function (line) { return /^\d+\.\s/.test(line); });
   assert.equal(lines.length, 1);
   assert.match(prompt.user, /Give exactly this one step/);
-  assert.match(prompt.user, /underneath the router/i);
+  assert.match(prompt.user, /wifi|wi-fi|network cable/i);
+});
+
+test('stepsForReply keeps real numbered steps and drops titles and link lists', function () {
+  const hits = [{
+    title: 'How to log into a router',
+    text: [
+      '1. How to set up your Fibre Connection',
+      '2. Read this article for easy steps on How to set up your Fibre Connection',
+      '3. Connect to the router via WiFi or network cable.',
+      '4. Enter your routers IP address in the search bar.'
+    ].join('\n')
+  }];
+  const steps = Afrihelp.stepsForReply('show me the login steps', hits);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0], 'Connect to the router via WiFi or network cable.');
+  assert.equal(steps[1], 'Enter your routers IP address in the search bar.');
+  assert.equal(steps.some(function (step) { return /^how to\b/i.test(step); }), false);
+  assert.equal(steps.some(function (step) { return /read this article/i.test(step); }), false);
+  const guided = Afrihelp.stepsForReply('how do I log in, guide me', hits);
+  assert.equal(guided.length, 1);
+  assert.match(guided[0], /wifi|wi-fi|network cable/i);
+});
+
+test('buildQuery uses the last client messages and status, never the instruction', function () {
+  const query = Afrihelp.buildQuery({
+    product: 'Fibre',
+    status: 'Openserve line active. ID verified.',
+    instruction: 'Ask them to open ClientZone hosting first',
+    messages: [
+      { from: 'client', text: 'Hi' },
+      { from: 'client', text: 'thanks' },
+      { from: 'client', text: 'There is no internet on the new router' },
+      { from: 'client', text: 'I have never logged into my router' },
+      { from: 'you', text: 'Ask them to open ClientZone hosting first' }
+    ]
+  });
+  assert.match(query, /no internet|new router/i);
+  assert.match(query, /never log in to router|router login/i);
+  assert.match(query, /fibre/i);
+  assert.match(query, /openserve/i);
+  assert.doesNotMatch(query, /hosting|ask them to open/i);
+  assert.doesNotMatch(query, /\bhi\b|\bthanks\b/i);
 });
 
 test('a hosting question does not return fibre articles, and a fibre question does not return hosting ones', function () {
@@ -253,11 +296,11 @@ test('the built Help Centre index passes the three acceptance chats', function (
   assert.equal(titles.some(function (title) { return /log into a router/i.test(title); }), true);
   assert.equal(titles.some(function (title) { return hitProduct(openserve, title) === 'Hosting'; }), false);
 
-  const never = 'I have never logged into my router';
+  const never = 'I have never logged into my router, guide me';
   const loginHits = Afrihelp.retrieve(index.chunks, never, { limit: 8 });
   const steps = Afrihelp.stepsForReply(never, loginHits);
   assert.equal(steps.length, 1);
-  assert.match(steps[0], /underneath the router/i);
+  assert.match(steps[0], /wifi|wi-fi|network cable/i);
 
   const hosting = Afrihelp.retrieve(index.chunks, 'How do I set up hosting for my website?', { limit: 8 });
   const fibre = Afrihelp.retrieve(index.chunks, 'My fibre line will not come online', { limit: 8 });
@@ -265,6 +308,48 @@ test('the built Help Centre index passes the three acceptance chats', function (
   assert.ok(fibre.length);
   assert.equal(hosting.some(function (hit) { return hit.product === 'Fibre'; }), false);
   assert.equal(fibre.some(function (hit) { return hit.product === 'Hosting'; }), false);
+});
+
+test('the Openserve new-router regression chat ranks the setup articles above mesh and hosting', function () {
+  const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'openserve-new-router.json'), 'utf8'));
+  const query = Afrihelp.buildQuery({
+    messages: fixture.messages,
+    status: fixture.status,
+    product: fixture.product,
+    instruction: fixture.instruction
+  });
+  assert.doesNotMatch(query, /hosting|ask them to open/i);
+
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'index.json'), 'utf8'));
+  const hits = Afrihelp.retrieve(index.chunks, query, { product: fixture.product, limit: 8 });
+  const top3 = hits.slice(0, 3).map(function (hit) { return hit.title; });
+  fixture.expectHelpTitles.forEach(function (title) {
+    assert.equal(top3.includes(title), true, 'missing from top 3: ' + title + ' got ' + top3.join(' | '));
+  });
+  top3.forEach(function (title) {
+    fixture.expectNotAboveHelp.forEach(function (word) {
+      assert.equal(new RegExp(word, 'i').test(title), false, 'mesh-like title above expected help: ' + title);
+    });
+  });
+  assert.equal(hits.some(function (hit) { return (fixture.expectNoProducts || []).includes(hit.product); }), false);
+
+  const pack = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'pack.json'), 'utf8'));
+  const notes = Afrihelp.searchEntries(pack.entries, Afrihelp.helpQuery(query), fixture.product);
+  assert.equal(notes.some(function (hit) { return hit.entry.product === 'Hosting'; }), false);
+
+  const steps = Afrihelp.stepsForReply(query, hits);
+  assert.equal(steps.length, 1);
+  assert.match(steps[0], /wifi|wi-fi|network cable/i);
+});
+
+test('trainer notes are hard-filtered by product', function () {
+  const pack = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'pack.json'), 'utf8'));
+  const fibre = Afrihelp.searchEntries(pack.entries, 'password setup router internet', 'Fibre');
+  const hosting = Afrihelp.searchEntries(pack.entries, 'password setup website', 'Hosting');
+  assert.ok(fibre.length);
+  assert.equal(fibre.some(function (hit) { return hit.entry.product === 'Hosting'; }), false);
+  assert.ok(hosting.length);
+  assert.equal(hosting.some(function (hit) { return hit.entry.product === 'Fibre'; }), false);
 });
 
 function hitProduct(hits, title) {

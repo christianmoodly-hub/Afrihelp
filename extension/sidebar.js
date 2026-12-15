@@ -544,7 +544,7 @@
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '' };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -566,7 +566,8 @@
       chatTitle: previous.chatTitle || '',
       debug: ui.debug,
       previewSources: ui.previewSources,
-      firstTokenSeconds: ui.firstTokenSeconds
+      firstTokenSeconds: ui.firstTokenSeconds,
+      lastClientKey: previous.lastClientKey || ''
     };
   }
   function loadContext(index) {
@@ -586,6 +587,19 @@
     ui.previewSources = ctx.previewSources || null;
     ui.firstTokenSeconds = ctx.firstTokenSeconds == null ? null : ctx.firstTokenSeconds;
     ui.writingSince = null;
+  }
+  function latestClientKey(messages) {
+    var clients = (messages || []).filter(function (message) {
+      return message && message.from === 'client' && !message.system;
+    });
+    var last = clients[clients.length - 1];
+    if (!last) return '';
+    return String(last.id || '') + '|' + String(last.text || '');
+  }
+  function clearInstruction(chat) {
+    if (!chat || !(chat.instruction || '').trim()) return false;
+    chat.instruction = '';
+    return true;
   }
   function slotFor(chat) {
     ensureContexts();
@@ -638,6 +652,12 @@
         current.signup = nextSignup;
         changed = true;
       }
+      var clientKey = latestClientKey(chat.messages || []);
+      var previousKey = contexts[slot].lastClientKey || '';
+      if (previousKey && clientKey && previousKey !== clientKey) {
+        if (clearInstruction(current)) changed = true;
+      }
+      if (clientKey) contexts[slot].lastClientKey = clientKey;
     }
     if (changed) save();
     saveContext();
@@ -843,7 +863,13 @@
       if (macro) copy(macro.text);
     } else if (action === 'copydraft') {
       var draft = ui.drafts[+el.getAttribute('data-i')];
-      if (draft) copy(draft.text);
+      if (draft) {
+        copy(draft.text);
+        if (clearInstruction(chat)) {
+          save();
+          render();
+        }
+      }
     } else if (action === 'readchat') { readChat(); }
     else if (action === 'suggest') { runSuggest(); }
     else if (action === 'pbfor') { ui.view = 'playbook'; ui.pf = chat.product || ''; ui.q = ''; render(); }

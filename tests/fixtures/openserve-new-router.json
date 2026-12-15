@@ -1,0 +1,33 @@
+{
+  "name": "Openserve new router no internet",
+  "product": "Fibre",
+  "status": "Account verified. Openserve line is active. New router was delivered.",
+  "instruction": "Ask them to open ClientZone hosting first",
+  "verified": true,
+  "expectedStage": "solving",
+  "messages": [
+    { "from": "system", "text": "Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them." },
+    { "from": "you", "text": "Hi there - we can't wait to help you out!" },
+    { "from": "you", "text": "Please wait while we connect you to an agent." },
+    { "from": "you", "text": "My name is Thandi and it'll be my pleasure to help you out today." },
+    { "from": "client", "text": "Hi", "time": "09:12, 03/03/2026" },
+    { "from": "you", "text": "Hello, how can I help you today?" },
+    { "from": "client", "text": "ok thanks", "time": "09:13, 03/03/2026" },
+    { "from": "client", "text": "I got a new router delivered yesterday", "time": "09:13, 03/03/2026" },
+    { "from": "you", "text": "Thanks, please send your ID number so I can open the account." },
+    { "from": "client", "text": "9501015009087", "time": "09:14, 03/03/2026" },
+    { "from": "you", "text": "Thank you. I'm confirming the account now." },
+    { "from": "client", "text": "The Openserve technician said the line is active", "time": "09:16, 03/03/2026" },
+    { "from": "client", "text": "but there is no internet on the new router", "time": "09:16, 03/03/2026" },
+    { "from": "you", "text": "Understood. Have you logged into the router before?" },
+    { "from": "client", "text": "I have never logged into my router", "time": "09:17, 03/03/2026" },
+    { "from": "client", "text": "please guide me, I am not technical", "time": "09:17, 03/03/2026" }
+  ],
+  "expectHelpTitles": [
+    "How to set up your Fibre Connection (Openserve, TT Connect, Unifybr Fibre and Vodacom)",
+    "Where do I get my PPPoE username and password",
+    "How to log into a router"
+  ],
+  "expectNotAboveHelp": ["mesh", "extender", "repeater", "Deco"],
+  "expectNoProducts": ["Hosting"]
+}

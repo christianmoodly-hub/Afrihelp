@@ -147,15 +147,27 @@
     });
   }
 
-  function selectSources(sources, stage) {
-    var ranked = (sources || []).map(function (source, index) {
+  function rankSources(list) {
+    return (list || []).map(function (source, index) {
       var score = Number(source && source.score);
       return { source: source, index: index, score: isFinite(score) ? score : -1 };
     }).sort(function (a, b) {
       if (b.score !== a.score) return b.score - a.score;
       return a.index - b.index;
     }).map(function (item) { return item.source; });
-    return ranked.slice(0, stage === 'solving' ? 1 : 2);
+  }
+
+  function selectSources(sources, stage) {
+    var limit = stage === 'solving' ? 1 : 2;
+    var primary = rankSources((sources || []).filter(function (source) {
+      return source && source.kind !== 'trainer';
+    }));
+    var trainer = rankSources((sources || []).filter(function (source) {
+      return source && source.kind === 'trainer';
+    }));
+    var chosen = primary.slice(0, limit);
+    if (chosen.length < limit) chosen = chosen.concat(trainer.slice(0, limit - chosen.length));
+    return chosen;
   }
 
   function sourceLines(sources, stage) {

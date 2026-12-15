@@ -45,16 +45,12 @@
     if (stage === 'verified' || stage === 'solving') {
       crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
-      var recent = clientTexts(analysis.promptMessages).slice(-2).join(' ');
-      query = [message.product || '', status, message.instruction || '', recent].join(' ').replace(/\s+/g, ' ').trim();
+      query = Afrihelp.buildQuery({
+        messages: analysis.promptMessages,
+        status: status,
+        product: message.product || ''
+      });
       if (query) {
-        try {
-          library = Afrihelp.searchEntries(await loadPack(), Afrihelp.helpQuery(query), message.product || '')
-            .filter(function (hit) { return hit.score >= 2; })
-            .slice(0, 2);
-        } catch (error) {
-          helpError = helpError || failureText(error);
-        }
         try {
           help = await searchHelp(query, message.product || '');
         } catch (error) {
@@ -65,10 +61,22 @@
         } catch (error) {
           site = [];
         }
+        try {
+          // Trainer notes are secondary and hard-filtered by product.
+          library = Afrihelp.searchEntries(await loadPack(), Afrihelp.helpQuery(query), message.product || '')
+            .filter(function (hit) { return hit.score >= 2; })
+            .slice(0, 2);
+        } catch (error) {
+          helpError = helpError || failureText(error);
+        }
       }
     }
 
-    var sources = library.map(function (hit) {
+    var sources = (help || []).map(function (article) {
+      return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '', steps: article.steps || [] };
+    }).concat((site || []).map(function (page) {
+      return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
+    })).concat(library.map(function (hit) {
       var entry = hit.entry || hit;
       return {
         kind: 'trainer',
@@ -78,10 +86,6 @@
         verified: !!entry.verified,
         excerpt: entry.fix || ''
       };
-    }).concat((help || []).map(function (article) {
-      return { kind: 'help', title: article.title, url: article.url, score: article.score == null ? '' : article.score, excerpt: article.excerpt || article.snippet || '', steps: article.steps || [] };
-    })).concat((site || []).map(function (page) {
-      return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
     }));
     sources = Afrihelp.selectSources(sources, stage);
 

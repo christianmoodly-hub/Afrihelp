@@ -30,16 +30,20 @@
 
   function searchEntries(entries, query, product) {
     var words = tokens(query);
-    var wanted = String(product || '').toLowerCase();
+    var wanted = String(product || '').trim();
+    var matches = root.Afrihelp.productMatches || function (need, have) {
+      return !need || String(need).toLowerCase() === String(have || '').toLowerCase();
+    };
     var ranked = (entries || []).map(function (entry) {
+      if (wanted && !matches(wanted, entry.product || '')) return null;
       var text = haystack(entry).toLowerCase();
       var score = 0;
       words.forEach(function (word) {
         if (text.indexOf(word) !== -1) score += word.length > 5 ? 2 : 1;
       });
-      if (wanted && String(entry.product || '').toLowerCase() === wanted) score += 3;
+      if (wanted && String(entry.product || '').toLowerCase() === wanted.toLowerCase()) score += 3;
       return { entry: entry, score: score };
-    }).filter(function (item) { return item.score > 0; });
+    }).filter(function (item) { return item && item.score > 0; });
     ranked.sort(function (a, b) { return b.score - a.score; });
     return ranked.slice(0, 5);
   }

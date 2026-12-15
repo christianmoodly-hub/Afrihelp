@@ -21,6 +21,8 @@
     if (/an agent will be with you/i.test(value)) return true;
     if (/you are (?:now )?(?:number|next) in (?:the )?queue/i.test(value)) return true;
     if (/thank you for waiting/i.test(value)) return true;
+    if (/messages and calls are end-to-end encrypted/i.test(value)) return true;
+    if (/end-to-end encrypted\.?\s*only people in this chat/i.test(value)) return true;
     return false;
   }
 

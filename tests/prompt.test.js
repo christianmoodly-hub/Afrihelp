@@ -136,3 +136,32 @@ test('a join template does not count as the agent asking for an ID', function ()
   assert.equal(built.user.includes('Ask for their ID number.'), true);
   assert.equal(built.user.includes('pleasure to help you out today'), false);
 });
+
+test('the WhatsApp end-to-end encryption banner is a system message', function () {
+  const banner = 'Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them.';
+  assert.equal(Afrihelp.isSystemText(banner), true);
+  const annotated = Afrihelp.annotateMessage({ from: 'client', text: banner });
+  assert.equal(annotated.system, true);
+  assert.equal(annotated.from, 'system');
+  const built = Afrihelp.buildPrompt({
+    verified: true,
+    messages: [
+      { from: 'client', text: banner },
+      { from: 'client', text: 'There is no internet on the new router' }
+    ]
+  });
+  assert.equal(built.user.includes(banner), false);
+  assert.equal(built.user.includes('There is no internet on the new router'), true);
+});
+
+test('Help Centre sources are preferred over trainer notes', function () {
+  const chosen = Afrihelp.selectSources([
+    { kind: 'trainer', title: 'Hosting: password', score: 99, excerpt: 'trainer' },
+    { kind: 'help', title: 'How to log into a router', score: 5, excerpt: 'help' },
+    { kind: 'help', title: 'PPPoE username and password', score: 4, excerpt: 'help2' }
+  ], 'verified');
+  assert.equal(chosen.length, 2);
+  assert.equal(chosen[0].kind, 'help');
+  assert.equal(chosen[1].kind, 'help');
+  assert.equal(chosen.some(function (source) { return source.kind === 'trainer'; }), false);
+});

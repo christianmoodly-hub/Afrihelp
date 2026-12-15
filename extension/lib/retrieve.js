@@ -7,7 +7,8 @@
     their: 1, just: 1, can: 1, are: 1, was: 1, but: 1, how: 1, why: 1, its: 1,
     has: 1, had: 1, she: 1, her: 1, his: 1, him: 1, our: 1, out: 1, get: 1, got: 1,
     any: 1, all: 1, into: 1, about: 1, there: 1, been: 1, will: 1, would: 1,
-    verified: 1, account: 1, navigate: 1, click: 1, not: 1, the: 1
+    verified: 1, account: 1, navigate: 1, click: 1, not: 1, the: 1, hello: 1,
+    thanks: 1, thank: 1, okay: 1, yeah: 1, sure: 1, alright: 1
   };
 
   var PHRASES = [
@@ -28,12 +29,70 @@
     ['dsl', 'DSL']
   ];
 
+  var RELATED = {
+    Fibre: { Fibre: 1, DSL: 1, Hardware: 1, 'Home network': 1, Network: 1 },
+    DSL: { DSL: 1, Fibre: 1, Hardware: 1, 'Home network': 1 },
+    LTE: { LTE: 1, Hardware: 1, Network: 1 },
+    AirMobile: { AirMobile: 1 },
+    Hosting: { Hosting: 1, Domains: 1, Email: 1 },
+    Domains: { Domains: 1, Hosting: 1 },
+    VoIP: { VoIP: 1 },
+    Billing: { Billing: 1, ClientZone: 1 },
+    ClientZone: { ClientZone: 1, Billing: 1 },
+    Email: { Email: 1, Hosting: 1 },
+    Hardware: { Hardware: 1, Fibre: 1, DSL: 1, LTE: 1, 'Home network': 1 },
+    'Home network': { 'Home network': 1, Fibre: 1, DSL: 1, Hardware: 1 },
+    Network: { Network: 1, Fibre: 1, LTE: 1 },
+    Security: { Security: 1 },
+    Other: { Other: 1 }
+  };
+
+  var INTENTS = [
+    {
+      id: 'router-login',
+      test: /never\s+logged|haven'?t\s+logged|have\s+not\s+logged|not\s+logged\s+in|how\s+do\s+i\s+log\s*in|guide\s+me|walk\s+me\s+through|log\s+in\s+to\s+(?:a\s+|my\s+|the\s+|your\s+)?router|router\s+login/i,
+      boost: [/how to log into a router/i],
+      phrases: ['log in to router', 'router login']
+    },
+    {
+      id: 'openserve-setup',
+      test: /no\s+internet|not\s+connecting|new\s+router|openserve|vodacom/i,
+      boost: [
+        /set up your fibre connection.*openserve|openserve.*vodacom/i,
+        /pppoe username and password/i
+      ],
+      phrases: ['pppoe', 'openserve', 'no internet']
+    }
+  ];
+
   function normalize(value) {
     var text = String(value || '').toLowerCase();
     text = text.replace(/log(?:ged|ging)?\s+into/g, 'log in to');
     text = text.replace(/\blogin\b/g, 'log in');
     text = text.replace(/log in to\s+(?:a|my|the|your)\s+router/g, 'log in to router');
     return text.replace(/\s+/g, ' ').trim();
+  }
+
+  function productMatches(wanted, actual) {
+    var need = String(wanted || '').trim();
+    var have = String(actual || '').trim();
+    if (!need) return true;
+    if (!have) return false;
+    if (need.toLowerCase() === have.toLowerCase()) return true;
+    var family = RELATED[need] || RELATED[need.charAt(0).toUpperCase() + need.slice(1)];
+    if (!family) {
+      var key;
+      for (key in RELATED) {
+        if (key.toLowerCase() === need.toLowerCase()) {
+          family = RELATED[key];
+          break;
+        }
+      }
+    }
+    if (!family) return false;
+    return !!family[have] || Object.keys(family).some(function (name) {
+      return name.toLowerCase() === have.toLowerCase();
+    });
   }
 
   function pairExtras(text) {
@@ -53,6 +112,18 @@
     return extra;
   }
 
+  function intentPhrases(value) {
+    var text = String(value || '');
+    var extra = [];
+    INTENTS.forEach(function (intent) {
+      if (!intent.test.test(text)) return;
+      (intent.phrases || []).forEach(function (phrase) {
+        if (extra.indexOf(phrase) === -1) extra.push(phrase);
+      });
+    });
+    return extra;
+  }
+
   function expandQuery(value) {
     var text = normalize(value);
     var extra = pairExtras(text);
@@ -63,6 +134,7 @@
     if (/\bopenserve\b|\bvodacom\b/.test(blob) && /\brouter\b|\binternet\b|\bconnect/.test(blob)) add('pppoe');
     blob = text + ' ' + extra.join(' ');
     if (/\brouter\b/.test(blob) && /no internet|not connecting/.test(blob)) add('log in to router');
+    intentPhrases(value).forEach(add);
     pairExtras(text + ' ' + extra.join(' ')).forEach(add);
     return (text + (extra.length ? ' ' + extra.join(' ') : '')).replace(/\s+/g, ' ').trim();
   }
@@ -94,6 +166,41 @@
     options = options || {};
     if (options.product) return String(options.product);
     return inferProduct(query);
+  }
+
+  function bareMessage(text) {
+    return normalize(text).replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  function isFillerMessage(text) {
+    if (root.Afrihelp.isGreeting && root.Afrihelp.isGreeting(text)) return true;
+    if (root.Afrihelp.isAck && root.Afrihelp.isAck(text)) return true;
+    var value = bareMessage(text);
+    if (!value) return true;
+    return /^(please help|help please|help me|anyone|excuse me|good day|morning|afternoon|evening)$/.test(value);
+  }
+
+  function clientTexts(messages) {
+    return (messages || []).map(function (message) {
+      if (!message) return '';
+      if (message.system || message.from === 'system') return '';
+      if (message.from && message.from !== 'client') return '';
+      return String(message.text || '').replace(/\s+/g, ' ').trim();
+    }).filter(Boolean);
+  }
+
+  function buildQuery(input) {
+    input = input || {};
+    var clients = clientTexts(input.messages).filter(function (text) {
+      return !isFillerMessage(text);
+    });
+    var recent = clients.slice(-2);
+    var parts = [];
+    if (input.product) parts.push(String(input.product));
+    if (input.status) parts.push(String(input.status));
+    recent.forEach(function (text) { parts.push(text); });
+    // Never include the next-reply instruction in retrieval.
+    return expandQuery(parts.join(' ').replace(/\s+/g, ' ').trim());
   }
 
   function prepareKnowledge(chunks) {
@@ -171,11 +278,32 @@
     return score;
   }
 
+  function intentBoost(doc, query) {
+    var title = String(doc.chunk.title || '');
+    var score = 0;
+    INTENTS.forEach(function (intent) {
+      if (!intent.test.test(query)) return;
+      (intent.boost || []).forEach(function (pattern) {
+        if (pattern.test(title)) score += 28;
+      });
+    });
+    return score;
+  }
+
+  function mentionsMesh(query) {
+    return /\bmesh\b|\bextender\b|\brepeater\b|\bdeco\b/i.test(String(query || ''));
+  }
+
+  function isMeshArticle(doc) {
+    var blob = String(doc.chunk.title || '') + ' ' + String(doc.chunk.url || '') + ' ' + String(doc.chunk.section || '');
+    return /\bmesh\b|\bextender\b|\brepeater\b|\bdeco\b/i.test(blob);
+  }
+
   function retrieve(indexOrChunks, query, options) {
     options = options || {};
     var index = indexOrChunks && indexOrChunks.docs ? indexOrChunks : prepareKnowledge(indexOrChunks || []);
     var limit = options.limit || 8;
-    var product = wantedProduct(query, options).toLowerCase();
+    var product = wantedProduct(query, options);
     var originalText = normalize(query);
     var expandedText = expandQuery(query);
     var originalTokens = tokenize(originalText);
@@ -193,12 +321,15 @@
     });
     if (!weighted.length) return [];
     var namedModel = /ws5200|ws7100|ax3|ex511|\b825\b|huawei|tp-?link|d-?link/i.test(query);
+    var meshOk = mentionsMesh(query);
     var ranked = [];
     index.docs.forEach(function (doc) {
       var chunkProduct = String(doc.chunk.product || '');
-      if (product && chunkProduct.toLowerCase() !== product) return;
+      if (product && !productMatches(product, chunkProduct)) return;
       var score = bm25(index, doc, weighted) + titleBoost(index, doc, originalTokens, originalText, expandedText);
+      score += intentBoost(doc, query);
       if (!namedModel && doc.chunk.router) score *= 0.55;
+      if (!meshOk && isMeshArticle(doc)) score *= 0.12;
       if (score <= 0) return;
       ranked.push({
         title: doc.chunk.title,
@@ -225,37 +356,65 @@
     return ranked.slice(0, limit);
   }
 
-  function neverLoggedIn(query) {
-    return /never\s+logged\s+into|never\s+log(?:ged)?\s+in|have\s+not\s+logged|haven't\s+logged|not\s+logged\s+into/i.test(String(query || ''));
+  function needsGuidedSteps(query) {
+    return /not\s+technical|i'?m\s+not\s+tech|never\s+done\s+(?:it|this|that)|never\s+logged|haven'?t\s+logged|have\s+not\s+logged|not\s+logged\s+in|how\s+do\s+i\b|guide\s+me|walk\s+me\s+through|show\s+me\s+how/i.test(String(query || ''));
   }
 
-  function firstTimeStep(text) {
-    var match = String(text || '').match(/if you are setting up your router for the first time[^.]{0,220}\./i);
-    return match ? match[0].replace(/\s+/g, ' ').trim() : '';
+  function isRealStep(line) {
+    var text = String(line || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length < 8) return false;
+    if (/^how to\b/i.test(text)) return false;
+    if (/^read (this|these|our)\b/i.test(text)) return false;
+    if (/help centre article/i.test(text)) return false;
+    if (/read .{0,40}\barticle/i.test(text)) return false;
+    if (/still need assistance/i.test(text)) return false;
+    if (/get in touch with our/i.test(text)) return false;
+    if (/please get in touch/i.test(text)) return false;
+    if (/for (easy|further) steps on\b/i.test(text)) return false;
+    if (/^https?:\/\//i.test(text)) return false;
+    if (/^www\./i.test(text)) return false;
+    return true;
   }
 
   function numberedSteps(text) {
     return String(text || '').split('\n').map(function (line) {
       var match = line.match(/^\s*\d+\.\s+(.+)/);
       return match ? match[1].trim() : '';
-    }).filter(Boolean);
+    }).filter(isRealStep);
+  }
+
+  function isWifiStep(text) {
+    return /\bwi-?fi\b|\bwireless\b|\bnetwork cable\b|\bethernet\b|\blaptop\b|\bphone\b/i.test(String(text || '')) &&
+      /\bconnect\b|\bplug\b|\bjoin\b/i.test(String(text || ''));
+  }
+
+  function wifiFirstStep(hits) {
+    var i;
+    var j;
+    for (i = 0; i < (hits || []).length; i++) {
+      var steps = numberedSteps(hits[i].text);
+      for (j = 0; j < steps.length; j++) {
+        if (isWifiStep(steps[j])) return steps[j];
+      }
+    }
+    return 'Connect your phone or laptop to the router\'s Wi-Fi, or plug in a network cable.';
   }
 
   function stepsForReply(query, hits) {
-    if (neverLoggedIn(query)) {
-      var i;
-      for (i = 0; i < (hits || []).length; i++) {
-        var step = firstTimeStep(hits[i].text);
-        if (step) return [step];
-      }
+    if (needsGuidedSteps(query)) {
+      return [wifiFirstStep(hits)];
     }
     var top = (hits || [])[0];
     return top ? numberedSteps(top.text) : [];
   }
 
   root.Afrihelp.expandQuery = expandQuery;
+  root.Afrihelp.buildQuery = buildQuery;
+  root.Afrihelp.productMatches = productMatches;
   root.Afrihelp.prepareKnowledge = prepareKnowledge;
   root.Afrihelp.retrieve = retrieve;
   root.Afrihelp.stepsForReply = stepsForReply;
   root.Afrihelp.inferProduct = inferProduct;
+  root.Afrihelp.needsGuidedSteps = needsGuidedSteps;
+  root.Afrihelp.isRealStep = isRealStep;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
