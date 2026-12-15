@@ -9,6 +9,7 @@
     "Write only the message the agent will send. Do not write the client's next line, and do not start with Client, Agent, or You.",
     'Do not repeat a question the client already answered.',
     'Do not repeat an ID number, phone number, email, or account number.',
+    'Only state what appears in the CRM text. Do not infer arrears from colours or classes.',
     'No markdown, no headings, and no emojis unless the client used one.',
     'Reply with the message only.'
   ].join(' ');
@@ -268,7 +269,23 @@
     var chat = chatLines(prepared.promptMessages);
     lines.push(chat.length ? chat.join('\n') : '(no messages)');
     if (crm) {
-      lines.push(solving ? 'Products:' : 'Account products from Mojo. Do not mention account numbers, SIM numbers, or email addresses.');
+      var crmKind = String(input.crmKind || '').toLowerCase();
+      if (crmKind === 'account') {
+        lines.push('Account standing:');
+      } else if (crmKind === 'notes') {
+        lines.push('Previous notes on this account (may be outdated)');
+      } else if (crmKind === 'payment') {
+        lines.push('Payment details:');
+      } else if (crmKind === 'orders') {
+        lines.push('Orders:');
+      } else if (crmKind === 'financial-docs') {
+        lines.push('Financial documents:');
+      } else if (crmKind === 'product-detail') {
+        lines.push('Manage Product details:');
+      } else {
+        lines.push('Products on the account:');
+      }
+      lines.push('Do not mention account numbers, SIM numbers, or email addresses.');
       lines.push(crm);
     }
     sourceLines(input.sources, decision.stage).forEach(function (line) { lines.push(line); });

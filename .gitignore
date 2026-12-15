@@ -4,3 +4,6 @@ Resources/
 # Local debug dumps from the side panel.
 debug-dumps/
 *.debug.json
+
+# Node install for tests (jsdom).
+node_modules/

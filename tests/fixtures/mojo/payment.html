@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<body>
+<ul class="management-tabs" role="tablist">
+  <li><button class="nav-link active" type="button" aria-selected="true">Payment</button></li>
+</ul>
+<div class="tab-content">
+  <div class="tab-pane active show" role="tabpanel">
+    <div class="card"><div class="card-header">Account Details</div>
+      <div class="row mb-2"><div class="col-3">Account</div><div class="col-9"><input class="form-control" type="text" value="ACC-SKIP-111"></div></div>
+    </div>
+    <div class="card"><div class="card-header">Debit Order Payment Detail</div>
+      <table>
+        <thead>
+          <tr>
+            <th>id</th><th>Type</th><th>Bank/Card Type</th><th>Frequency</th><th>Linked Products</th>
+            <th>Verified</th><th>Valid</th><th>Status</th><th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>991122</td><td>debit order</td><td>Bank</td><td>Monthly</td><td>Home Fibre 100 and another long product name that should truncate</td>
+            <td>Yes</td><td>Yes</td><td>Active</td><td>2024-02-01</td>
+          </tr>
+          <tr>
+            <td>991123</td><td>card</td><td>Card 4111111111111111</td><td>Monthly</td><td>AirMobile Starter</td>
+            <td>No</td><td>Yes</td><td>Pending</td><td>2025-01-09</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card"><div class="card-header">Payment Analysis</div>
+      <table>
+        <thead><tr><th>Analysis Description</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>Last successful collection</td><td>2026-02-01</td></tr>
+          <tr><td>Failed attempts this month</td><td>1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card"><div class="card-header">Payment Verification</div>
+      <table>
+        <thead><tr><th>Id</th><th>Verified</th><th>Attempts</th><th>Visible By</th><th>Verified At</th></tr></thead>
+        <tbody>
+          <tr><td>OTP-1</td><td>No</td><td>2</td><td>agent</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>

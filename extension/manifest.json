@@ -41,7 +41,7 @@
     },
     {
       "matches": ["https://mojo.afrihost.com/*"],
-      "js": ["lib/redact.js", "content/mojo.js"],
+      "js": ["lib/redact.js", "readers/mojo.js", "content/mojo.js"],
       "run_at": "document_idle"
     }
   ],

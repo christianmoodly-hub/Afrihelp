@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+<body>
+<nav class="mojo-breadcrumb">
+  <ul>
+    <li class="breadcrumb-item"><i class="fa fa-square status-active"></i><div class="heading">Client Name Hidden</div><div class="sub-heading">Ref</div></li>
+    <li class="breadcrumb-item"><i class="fa fa-square status-active"></i><div class="heading">Other</div><div class="sub-heading">Ref2</div></li>
+  </ul>
+</nav>
+<ul class="management-tabs" role="tablist">
+  <li><button class="nav-link" type="button">Overview</button></li>
+  <li><button class="nav-link active" type="button" aria-selected="true">All Products</button></li>
+  <li class="nav-divider"></li>
+  <li><button class="nav-link" type="button">Manage</button></li>
+</ul>
+<div class="tab-content">
+  <div class="tab-pane" role="tabpanel">Overview pane</div>
+  <div class="tab-pane active show" role="tabpanel">
+    <div data-mojo-angular-app>
+      <table class="client-products-table hide-col-id hide-col-solutionId hide-col-friendlyName hide-col-billRecurrenceUnit hide-col-paymentDetail">
+        <thead>
+          <tr>
+            <th>Manage</th>
+            <th>Category</th>
+            <th>Product</th>
+            <th>UID</th>
+            <th>Status</th>
+            <th>Payment</th>
+            <th>Account</th>
+            <th>Cost Price</th>
+            <th>Billing Price</th>
+            <th>Sign-up</th>
+          </tr>
+        </thead>
+        <tbody class="ng-scope">
+          <tr class="mojo-table-sub-header"><th colspan="10">Fibre (2)</th></tr>
+          <tr class="ng-scope">
+            <td></td>
+            <td class="col-solutionCategory">Fibre</td>
+            <td class="col-solutionName">Home Fibre 100</td>
+            <td class="col-uid">UID-SHOULD-HIDE-999</td>
+            <td class="col-status"><span class="status status-active">Active</span></td>
+            <td class="col-paymentDetail">debit order</td>
+            <td class="col-accountNumber">ACC-SHOULD-HIDE-888</td>
+            <td class="col-price">R42.00</td>
+            <td class="col-clientPrice text-success" title="ok">R699.00</td>
+            <td class="col-signUpDate">2024-02-01</td>
+          </tr>
+          <tr class="ng-scope">
+            <td></td>
+            <td class="col-solutionCategory">Fibre</td>
+            <td class="col-solutionName">Old Fibre Line</td>
+            <td class="col-uid">UID-OLD</td>
+            <td class="col-status"><span class="status status-cancelled">Cancelled</span></td>
+            <td class="col-paymentDetail">debit order</td>
+            <td class="col-accountNumber">ACC-OLD</td>
+            <td class="col-price">R10.00</td>
+            <td class="col-clientPrice text-danger">R0.00</td>
+            <td class="col-signUpDate">2020-05-12</td>
+          </tr>
+        </tbody>
+        <tbody class="ng-scope">
+          <tr class="mojo-table-sub-header"><th colspan="10">Mobile (1)</th></tr>
+          <tr class="ng-scope">
+            <td></td>
+            <td class="col-solutionCategory">Mobile</td>
+            <td class="col-solutionName">AirMobile Starter sample.user@example.test 0123456789 1111222233334</td>
+            <td class="col-uid">UID-MOB</td>
+            <td class="col-status"><span class="status status-active">Active</span></td>
+            <td class="col-paymentDetail">invoice</td>
+            <td class="col-accountNumber">ACC-MOB</td>
+            <td class="col-price">R5.00</td>
+            <td class="col-clientPrice">R149.00</td>
+            <td class="col-signUpDate">2025-01-09</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>

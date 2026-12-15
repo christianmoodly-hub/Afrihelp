@@ -1,7 +1,7 @@
 (function () {
   'use strict';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '' };
-  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '' };
+  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: false };
+  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: false };
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
   var GUESSES = [
@@ -136,7 +136,8 @@
     var numThread = raw.num_thread === '' || raw.num_thread == null ? '' : parseInt(raw.num_thread, 10);
     if (numThread !== '' && (!isFinite(numThread) || numThread <= 0)) numThread = '';
     if (numThread !== '' && numThread > 64) numThread = 64;
-    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive, num_predict: numPredict, num_thread: numThread };
+    var includeMojoNotes = raw.includeMojoNotes === true || raw.includeMojoNotes === 'true' || raw.includeMojoNotes === 1;
+    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive, num_predict: numPredict, num_thread: numThread, includeMojoNotes: includeMojoNotes };
   }
 
   function readSettingsForm() {
@@ -146,13 +147,15 @@
     var keepField = document.getElementById('ollamaKeep');
     var predictField = document.getElementById('ollamaPredict');
     var threadField = document.getElementById('ollamaThread');
+    var notesField = document.getElementById('includeMojoNotes');
     return normaliseSettings({
       model: modelField ? modelField.value : settings.model,
       num_ctx: ctxField ? ctxField.value : settings.num_ctx,
       temperature: tempField ? tempField.value : settings.temperature,
       keep_alive: keepField ? keepField.value : settings.keep_alive,
       num_predict: predictField ? predictField.value : settings.num_predict,
-      num_thread: threadField ? threadField.value : settings.num_thread
+      num_thread: threadField ? threadField.value : settings.num_thread,
+      includeMojoNotes: notesField ? !!notesField.checked : !!settings.includeMojoNotes
     });
   }
 
@@ -513,13 +516,14 @@
       '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
       '<div class="row"><label>Reply length <input type="number" min="16" max="2048" id="ollamaPredict" value="' + settings.num_predict + '" style="width:80px"></label>' +
       '<label>Threads <input type="number" min="1" max="64" id="ollamaThread" value="' + esc(settings.num_thread) + '" style="width:70px" placeholder="auto"></label></div>' +
+      '<label class="lbl"><input type="checkbox" id="includeMojoNotes"' + (settings.includeMojoNotes ? ' checked' : '') + '> Include last 3 Mojo notes</label>' +
       '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
       '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
-      '<p class="muted">Context size, temperature, keep-alive, and reply length are sent with every model reply. Leave Threads blank to use Ollama’s own default. Leave Ollama running.</p></div>' +
+      '<p class="muted">Context size, temperature, keep-alive, and reply length are sent with every model reply. Leave Threads blank to use Ollama’s own default. Leave Ollama running. Mojo notes stay off unless you tick the box above.</p></div>' +
       '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. The Afrihost WhatsApp dashboard is recognised, but its reader is not configured yet.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
-      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Status notes are facts already done. The stage decides whether the reply asks for an ID.</li><li>An open Mojo All Products page is read for product name, category, and status. Account numbers, SIM numbers, and email addresses are left out.</li></ul></div>';
+      '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Status notes are facts already done. The stage decides whether the reply asks for an ID.</li><li>Mojo is read-only. Open All Products or Account, then press Reply. Account numbers, UIDs, and Contact details are never copied into the draft.</li></ul></div>';
   }
 
   function render() {
@@ -705,21 +709,57 @@
     else render();
   }
 
+  async function preferMojoTab(tabs) {
+    if (!tabs || !tabs.length) return null;
+    var currentWindowId = null;
+    try {
+      var win = await chrome.windows.getCurrent();
+      currentWindowId = win && win.id;
+    } catch (error) {
+      currentWindowId = null;
+    }
+    var activeHere = tabs.filter(function (item) {
+      return item.active && currentWindowId != null && item.windowId === currentWindowId;
+    })[0];
+    if (activeHere) return activeHere;
+    var activeAny = tabs.filter(function (item) { return item.active; })[0];
+    if (activeAny) return activeAny;
+    return tabs.slice().sort(function (a, b) {
+      return (b.lastAccessed || 0) - (a.lastAccessed || 0);
+    })[0];
+  }
+
   async function readMojo() {
     var tabs;
     try {
       tabs = await chrome.tabs.query({ url: 'https://mojo.afrihost.com/*' });
     } catch (error) {
-      return { text: '', summary: '' };
+      return { text: '', kind: '', summary: '' };
     }
-    if (!tabs.length) return { text: '', summary: '' };
-    var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
+    if (!tabs.length) return { text: '', kind: '', summary: '' };
+    var tab = await preferMojoTab(tabs);
+    if (!tab) return { text: '', kind: '', summary: '' };
     try {
-      var result = await chrome.tabs.sendMessage(tab.id, { type: 'read-mojo' });
-      if (!result || !result.ok) return { text: '', summary: (result && result.reason) || 'Refresh the Mojo tab, then press Reply again.' };
-      return { text: result.text || '', summary: 'Mojo: ' + result.count + (result.count === 1 ? ' product read.' : ' products read.') };
+      var result = await chrome.tabs.sendMessage(tab.id, {
+        type: 'read-mojo',
+        includeNotes: !!settings.includeMojoNotes
+      });
+      if (!result || !result.ok) {
+        return {
+          text: '',
+          kind: (result && result.kind) || '',
+          summary: (result && result.reason) || 'Refresh the Mojo tab, then press Reply again.'
+        };
+      }
+      var kind = result.kind || 'products';
+      var count = result.count || 0;
+      return {
+        text: result.text || '',
+        kind: kind,
+        summary: 'Mojo: ' + kind + ' (' + count + (count === 1 ? ' line)' : ' lines)')
+      };
     } catch (error) {
-      return { text: '', summary: 'Refresh the Mojo tab so the account can be read, then press Reply again.' };
+      return { text: '', kind: '', summary: 'Refresh the Mojo tab so the account can be read, then press Reply again.' };
     }
   }
 
@@ -787,6 +827,7 @@
         num_predict: settings.num_predict,
         num_thread: settings.num_thread,
         crm: mojo.text || '',
+        crmKind: mojo.kind || '',
         signal: controller.signal,
         onSources: function (sources) {
           if (token !== suggestToken || S.active !== slot) return;

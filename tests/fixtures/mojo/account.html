@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<body>
+<ul class="management-tabs" role="tablist">
+  <li><button class="nav-link active" type="button" aria-selected="true">Account</button></li>
+</ul>
+<div class="tab-content">
+  <div class="tab-pane active show" role="tabpanel">
+    <div class="card"><div class="card-header">Account Transactions</div>
+      <table class="age-analysis">
+        <thead>
+          <tr><td class="mojo-table-header">AGE ANALYSIS</td></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="age-item">Current</td>
+            <td class="age-item">30 days</td>
+            <td class="age-item">60 days</td>
+            <td class="age-item">90 days</td>
+          </tr>
+          <tr>
+            <td class="age-item age-item-green">R0.00</td>
+            <td class="age-item">R120.00</td>
+            <td class="age-item">R0.00</td>
+            <td class="age-item">R0.00</td>
+          </tr>
+        </tbody>
+      </table>
+      <form><label>Statement date <input type="date" value="2026-01-01"></label></form>
+      <div class="account">
+        <table class="mojo-table">
+          <thead>
+            <tr>
+              <th>Date</th><th>Doc #</th><th>Type</th><th>Description</th><th>Reference</th>
+              <th>From</th><th>To</th><th>Debit</th><th>Credit</th><th>Balance</th><th>User</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="transaction-line-danger">
+              <td>2026-03-01</td><td>D1</td><td>debit</td><td>Failed debit</td><td>REF1</td><td>A</td><td>B</td><td>R699.00</td><td></td><td>R699.00</td><td>agent.x</td>
+            </tr>
+            <tr class="transaction-line-default">
+              <td>2026-02-28</td><td>D2</td><td>invoice</td><td>Invoice</td><td>REF2</td><td>A</td><td>B</td><td>R699.00</td><td></td><td>R0.00</td><td>agent.x</td>
+            </tr>
+            <tr class="transaction-line-finalized">
+              <td>2026-02-01</td><td>D3</td><td>payment</td><td>Payment</td><td>REF3</td><td>A</td><td>B</td><td></td><td>R699.00</td><td>R0.00</td><td>agent.x</td>
+            </tr>
+            <tr class="transaction-line-default">
+              <td>2026-01-28</td><td>D4</td><td>invoice</td><td>Invoice</td><td>REF4</td><td>A</td><td>B</td><td>R699.00</td><td></td><td>R699.00</td><td>agent.x</td>
+            </tr>
+            <tr class="transaction-line-default">
+              <td>2026-01-01</td><td>D5</td><td>payment</td><td>Payment</td><td>REF5</td><td>A</td><td>B</td><td></td><td>R699.00</td><td>R0.00</td><td>agent.x</td>
+            </tr>
+            <tr class="transaction-line-default">
+              <td>2025-12-28</td><td>D6</td><td>invoice</td><td>Invoice should not appear</td><td>REF6</td><td>A</td><td>B</td><td>R699.00</td><td></td><td>R699.00</td><td>agent.x</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card"><div class="card-header">Linked Accounts</div>
+      <table>
+        <thead>
+          <tr>
+            <th>AGE ANALYSIS</th><th>Account Number</th><th>Client Contact</th><th>Products</th>
+            <th>Created At</th><th>Balance</th><th>Current</th><th>30 Days</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>linked</td><td>ACC-LINK-999</td><td>Should Not Appear</td><td>Fibre</td>
+            <td>2024-01-01</td><td>R0.00</td><td>R0.00</td><td>R0.00</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>
