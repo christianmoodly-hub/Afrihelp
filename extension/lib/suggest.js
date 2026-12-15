@@ -109,6 +109,7 @@
       closing: !!message.closing,
       signoff: !!message.signoff,
       crm: crm,
+      crmKind: message.crmKind || '',
       sources: promptSources
     });
 

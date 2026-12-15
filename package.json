@@ -6,5 +6,8 @@
     "replay": "node tests/replay.js",
     "bench": "node tests/bench.js",
     "knowledge": "node tools/build-knowledge.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
   }
 }
