@@ -17,7 +17,7 @@
   <div class="tab-pane" role="tabpanel">Overview pane</div>
   <div class="tab-pane active show" role="tabpanel">
     <div data-mojo-angular-app>
-      <table class="client-products-table hide-col-id hide-col-solutionId hide-col-friendlyName hide-col-billRecurrenceUnit hide-col-price hide-col-paymentDetail">
+      <table class="client-products-table hide-col-id hide-col-solutionId hide-col-friendlyName hide-col-billRecurrenceUnit hide-col-paymentDetail">
         <thead>
           <tr>
             <th>Manage</th>
@@ -27,12 +27,13 @@
             <th>Status</th>
             <th>Payment</th>
             <th>Account</th>
-            <th>Price</th>
+            <th>Cost Price</th>
+            <th>Billing Price</th>
             <th>Sign-up</th>
           </tr>
         </thead>
         <tbody class="ng-scope">
-          <tr class="mojo-table-sub-header"><th colspan="9">Fibre (2)</th></tr>
+          <tr class="mojo-table-sub-header"><th colspan="10">Fibre (2)</th></tr>
           <tr class="ng-scope">
             <td></td>
             <td class="col-solutionCategory">Fibre</td>
@@ -41,6 +42,7 @@
             <td class="col-status"><span class="status status-active">Active</span></td>
             <td class="col-paymentDetail">debit order</td>
             <td class="col-accountNumber">ACC-SHOULD-HIDE-888</td>
+            <td class="col-price">R42.00</td>
             <td class="col-clientPrice text-success" title="ok">R699.00</td>
             <td class="col-signUpDate">2024-02-01</td>
           </tr>
@@ -52,12 +54,13 @@
             <td class="col-status"><span class="status status-cancelled">Cancelled</span></td>
             <td class="col-paymentDetail">debit order</td>
             <td class="col-accountNumber">ACC-OLD</td>
+            <td class="col-price">R10.00</td>
             <td class="col-clientPrice text-danger">R0.00</td>
             <td class="col-signUpDate">2020-05-12</td>
           </tr>
         </tbody>
         <tbody class="ng-scope">
-          <tr class="mojo-table-sub-header"><th colspan="9">Mobile (1)</th></tr>
+          <tr class="mojo-table-sub-header"><th colspan="10">Mobile (1)</th></tr>
           <tr class="ng-scope">
             <td></td>
             <td class="col-solutionCategory">Mobile</td>
@@ -66,6 +69,7 @@
             <td class="col-status"><span class="status status-active">Active</span></td>
             <td class="col-paymentDetail">invoice</td>
             <td class="col-accountNumber">ACC-MOB</td>
+            <td class="col-price">R5.00</td>
             <td class="col-clientPrice">R149.00</td>
             <td class="col-signUpDate">2025-01-09</td>
           </tr>

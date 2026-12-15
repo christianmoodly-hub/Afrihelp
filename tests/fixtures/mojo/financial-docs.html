@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<body>
+<ul class="management-tabs" role="tablist">
+  <li><button class="nav-link active" type="button" aria-selected="true">Financial Documents</button></li>
+</ul>
+<div class="tab-content">
+  <div class="tab-pane active show" role="tabpanel">
+    <div class="card">
+      <div class="card-header">ACC-TITLE-777 - Financial Documents</div>
+      <form>
+        <label>Start Date <input type="date"></label>
+        <label>End Date <input type="date"></label>
+        <button type="button">Search</button>
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Document Type</th><th>Document Number</th><th>Document Date</th><th>Payable On</th>
+            <th>Value (R)</th><th>Payment Type</th><th>Emailed</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Invoice</td><td>INV-1</td><td>2026-03-01</td><td>2026-03-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+          <tr><td>Credit note</td><td>CN-1</td><td>2026-02-20</td><td>2026-02-20</td><td>-50.00</td><td></td><td>No</td><td>View</td></tr>
+          <tr><td>Invoice</td><td>INV-2</td><td>2026-02-01</td><td>2026-02-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+          <tr><td>Invoice</td><td>INV-3</td><td>2026-01-01</td><td>2026-01-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+          <tr><td>Invoice</td><td>INV-4</td><td>2025-12-01</td><td>2025-12-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+          <tr><td>Invoice</td><td>INV-5</td><td>2025-11-01</td><td>2025-11-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+          <tr><td>Invoice</td><td>INV-6</td><td>2025-10-01</td><td>2025-10-07</td><td>699.00</td><td>Debit order</td><td>Yes</td><td>View</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-header">Unlinked Transactions</div>
+      <table>
+        <thead><tr><th>Document Type</th><th>Document Number</th><th>Value (R)</th></tr></thead>
+        <tbody><tr><td>Should skip</td><td>UL-1</td><td>10.00</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>

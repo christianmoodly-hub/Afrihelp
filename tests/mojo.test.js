@@ -1,144 +1,202 @@
-const test = require('node:test');
+'use strict';
+
+const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const { loadAfrihelp, root } = require('./loadAfrihelp');
+const { createRequire } = require('node:module');
 
-const Afrihelp = loadAfrihelp([
-  'extension/lib/redact.js',
-  'extension/readers/mojo.js'
-].map(function (file) { return path.join(root, file); }));
+const requireFromExt = createRequire(path.join(__dirname, '../extension/package.json'));
+requireFromExt('./lib/redact.js');
+requireFromExt('./readers/mojo.js');
 
-function loadDoc(name) {
-  const html = fs.readFileSync(path.join(root, 'tests', 'fixtures', 'mojo', name), 'utf8');
+const mojo = globalThis.Afrihelp.mojo;
+const fixtureDir = path.join(__dirname, 'fixtures/mojo');
+
+function load(name) {
+  const html = fs.readFileSync(path.join(fixtureDir, name), 'utf8');
   return new JSDOM(html).window.document;
 }
 
-function lineCount(text) {
-  return String(text || '').split('\n').filter(Boolean).length;
+function linesOf(result) {
+  return String(result.text || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
-test('products: columns, hidden payment skipped, no uid/account, cancelled flagged', function () {
-  const doc = loadDoc('products.html');
-  assert.equal(Afrihelp.mojo.activeTabName(doc), 'All Products');
-  const statuses = Afrihelp.mojo.readClientStatus(doc);
-  assert.equal(statuses.length, 2);
-  assert.equal(statuses[0], 'active');
-  assert.equal(statuses[1], 'active');
-
-  const result = Afrihelp.mojo.readMojo(doc);
-  assert.equal(result.ok, true);
-  assert.equal(result.kind, 'products');
-  assert.ok(result.count >= 3);
-  assert.match(result.text, /Fibre \| Home Fibre 100 \| Active \| R699\.00 \| since 2024-02-01/);
-  assert.match(result.text, /Old Fibre Line \| Cancelled[\s\S]*\[cancelled\]/);
-  assert.match(result.text, /^Fibre$/m);
-  assert.match(result.text, /^Mobile$/m);
-  assert.doesNotMatch(result.text, /UID-|ACC-|debit order|paymentDetail/i);
-  assert.doesNotMatch(result.text, /sample\.user@example\.test|0123456789|1111222233334/);
-  assert.ok(result.text.length <= 1200);
-  assert.ok(result.count <= 40);
-});
-
-test('products-loading returns still-loading when the table has no rows', function () {
-  const result = Afrihelp.mojo.readMojo(loadDoc('products-loading.html'));
-  assert.equal(result.ok, false);
-  assert.equal(result.kind, 'products');
-  assert.equal(result.reason, 'Mojo is still loading this tab.');
-  assert.equal(result.text, '');
-});
-
-test('account standing pairs age headers and caps transactions', function () {
-  const result = Afrihelp.mojo.readMojo(loadDoc('account.html'));
-  assert.equal(result.ok, true);
-  assert.equal(result.kind, 'account');
-  assert.match(result.text, /Age analysis: Current = R0\.00 \(green\); 30 days = R120\.00; 60 days = R0\.00; 90 days = R0\.00/);
-  assert.match(result.text, /\[danger\].*Failed debit/);
-  assert.match(result.text, /\[finalized\].*Payment/);
-  assert.doesNotMatch(result.text, /Invoice should not appear/);
-  const txLines = result.text.split('\n').filter(function (line) { return /\[danger\]|\[finalized\]|Date /.test(line) || /Invoice|Payment|Failed/.test(line); });
-  assert.ok(txLines.length <= 6);
-  assert.equal(result.text.split('\n').filter(function (line) { return /TX\d/.test(line); }).length, 5);
-});
-
-test('notes stay off by default and respect caps when enabled', function () {
-  const doc = loadDoc('notes.html');
-  const off = Afrihelp.mojo.readMojo(doc, { includeNotes: false });
-  assert.equal(off.ok, false);
-  assert.equal(off.text, '');
-
-  const on = Afrihelp.mojo.readMojo(doc, { includeNotes: true });
-  assert.equal(on.ok, true);
-  assert.equal(on.kind, 'notes');
-  assert.equal(on.count, 3);
-  assert.doesNotMatch(on.text, /Info row should be skipped/);
-  assert.doesNotMatch(on.text, /Fourth note should not be included/);
-  assert.doesNotMatch(on.text, /sample\.user@example\.test|0123456789|1111222233334/);
-  on.text.split('\n').forEach(function (line) {
-    const body = line.replace(/^.*? — /, '');
-    assert.ok(body.length <= 250, 'note too long: ' + body.length);
+describe('mojo reader', () => {
+  it('activeTabName and readClientStatus', () => {
+    const doc = load('products.html');
+    assert.equal(mojo.activeTabName(doc), 'All Products');
+    assert.deepEqual(mojo.readClientStatus(doc), ['active', 'active']);
   });
-});
 
-test('contact and overview return ok:false with no text', function () {
-  const contact = Afrihelp.mojo.readMojo(loadDoc('contact.html'));
-  assert.equal(contact.ok, false);
-  assert.equal(contact.text, '');
-  assert.doesNotMatch(contact.reason + contact.text, /Should Not Appear|0123456789|sample\.user@example\.test/);
-
-  const overview = Afrihelp.mojo.readMojo(loadDoc('overview.html'));
-  assert.equal(overview.ok, false);
-  assert.equal(overview.text, '');
-  assert.match(overview.reason, /Open the All Products or Account tab/);
-});
-
-test('fixture sensitive values are redacted from product output', function () {
-  const result = Afrihelp.mojo.readProducts(loadDoc('products.html'));
-  assert.equal(result.ok, true);
-  assert.doesNotMatch(result.text, /0123456789/);
-  assert.doesNotMatch(result.text, /sample\.user@example\.test/);
-  assert.doesNotMatch(result.text, /1111222233334/);
-  assert.match(result.text, /\[(?:phone|email|id)\]/i);
-});
-
-test('mojo reader and content script never click, focus, submit or write the DOM', function () {
-  const files = [
-    path.join(root, 'extension', 'readers', 'mojo.js'),
-    path.join(root, 'extension', 'content', 'mojo.js')
-  ];
-  const forbidden = [
-    /\.click\s*\(/,
-    /\.focus\s*\(/,
-    /\.dispatchEvent\s*\(/,
-    /\.submit\s*\(/,
-    /\.value\s*=/,
-    /\.innerHTML\s*=/
-  ];
-  files.forEach(function (file) {
-    const source = fs.readFileSync(file, 'utf8');
-    forbidden.forEach(function (pattern) {
-      assert.equal(pattern.test(source), false, file + ' matched ' + pattern);
-    });
+  it('products: right columns, hidden payment skipped, no uid/account, cancelled flagged, cost price never output', () => {
+    const result = mojo.readMojo(load('products.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'products');
+    const text = result.text;
+    assert.match(text, /Fibre/);
+    assert.match(text, /Home Fibre 100/);
+    assert.match(text, /Active/);
+    assert.match(text, /R699\.00/);
+    assert.match(text, /since 2024-02-01/);
+    assert.match(text, /\[cancelled\]/);
+    assert.doesNotMatch(text, /UID-SHOULD-HIDE/);
+    assert.doesNotMatch(text, /ACC-SHOULD-HIDE/);
+    assert.doesNotMatch(text, /debit order/); // hidden by hide-col-paymentDetail
+    assert.doesNotMatch(text, /R42\.00/);
+    assert.doesNotMatch(text, /R10\.00/);
+    assert.doesNotMatch(text, /Cost Price/i);
+    assert.ok(result.count <= 40);
+    assert.ok(text.length <= 1200);
   });
-});
 
-test('fixture summary table helper values', function () {
-  const rows = [
-    ['products.html', true, 'products'],
-    ['products-loading.html', false, 'products'],
-    ['account.html', true, 'account'],
-    ['notes.html', false, 'notes'],
-    ['contact.html', false, ''],
-    ['overview.html', false, '']
-  ];
-  rows.forEach(function (row) {
-    const result = Afrihelp.mojo.readMojo(loadDoc(row[0]), { includeNotes: false });
-    assert.equal(result.ok, row[1], row[0]);
-    if (row[1]) assert.equal(result.kind, row[2], row[0]);
-    if (!row[1]) assert.equal(lineCount(result.text), 0, row[0]);
+  it('products: redacts email, phone and long ID from product name', () => {
+    const text = mojo.readMojo(load('products.html')).text;
+    assert.doesNotMatch(text, /sample\.user@example\.test/);
+    assert.doesNotMatch(text, /0123456789/);
+    assert.doesNotMatch(text, /1111222233334/);
+    assert.match(text, /\[email\]/);
+    assert.match(text, /\[phone\]/);
+    assert.match(text, /\[id\]/);
   });
-  const notesOn = Afrihelp.mojo.readMojo(loadDoc('notes.html'), { includeNotes: true });
-  assert.equal(notesOn.ok, true);
-  assert.equal(notesOn.count, 3);
+
+  it('products-loading: ok false while empty', () => {
+    const result = mojo.readMojo(load('products-loading.html'));
+    assert.equal(result.ok, false);
+    assert.match(result.reason, /still loading/i);
+  });
+
+  it('account: age analysis row1/row2 pairing, green marker, 5 tx max, row-class flags', () => {
+    const result = mojo.readMojo(load('account.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'account');
+    const lines = linesOf(result);
+    assert.match(lines[0], /Age analysis:/);
+    assert.match(lines[0], /Current = R0\.00 \(green\)/);
+    assert.match(lines[0], /30 days = R120\.00/);
+    assert.match(lines[0], /60 days = R0\.00/);
+    assert.equal(lines.length, 6); // age + 5 tx
+    assert.match(lines[1], /\[danger\]/);
+    assert.match(lines[3], /\[finalized\]/);
+    assert.doesNotMatch(result.text, /Invoice should not appear/);
+    assert.doesNotMatch(result.text, /ACC-LINK-999|Should Not Appear|agent\.x|REF1/);
+  });
+
+  it('payment: debit-order columns only, analysis lines, skip verification and card digits', () => {
+    const result = mojo.readMojo(load('payment.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'payment');
+    const text = result.text;
+    assert.match(text, /debit order/i);
+    assert.match(text, /Bank\/Card Bank/);
+    assert.match(text, /Frequency Monthly/);
+    assert.match(text, /Verified Yes/);
+    assert.match(text, /Last successful collection: 2026-02-01/);
+    assert.match(text, /Failed attempts this month: 1/);
+    assert.doesNotMatch(text, /991122|991123/);
+    assert.doesNotMatch(text, /4111111111111111/);
+    assert.match(text, /\[card\]/);
+    assert.doesNotMatch(text, /OTP-1|Attempts|Visible By/);
+    assert.doesNotMatch(text, /ACC-SKIP-111/);
+  });
+
+  it('orders: listed fields only, no recipient/waybill/courier numbers, max 3 orders', () => {
+    const result = mojo.readMojo(load('orders.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'orders');
+    const text = result.text;
+    assert.match(text, /Order: Delivered/);
+    assert.match(text, /Placed 2026-01-10/);
+    assert.match(text, /Courier Example Courier/);
+    assert.match(text, /Rica Complete/);
+    assert.match(text, /Router Kit/);
+    assert.match(text, /Stock In stock/);
+    assert.doesNotMatch(text, /Recipient Secret/);
+    assert.doesNotMatch(text, /1111222233334/);
+    assert.doesNotMatch(text, /sample\.user@example\.test/);
+    assert.doesNotMatch(text, /0123456789/);
+    assert.doesNotMatch(text, /1 Hidden Road/);
+    assert.doesNotMatch(text, /WB-999/);
+    assert.doesNotMatch(text, /CN-999/);
+    assert.doesNotMatch(text, /SN-HIDE|Should Not Appear Staff|Order History|Device Configuration/);
+    assert.ok((text.match(/^Order:/gm) || []).length <= 3);
+  });
+
+  it('financial-docs: 5 rows max, no document numbers, skip unlinked', () => {
+    const result = mojo.readMojo(load('financial-docs.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'financial-docs');
+    const lines = linesOf(result);
+    assert.equal(lines.length, 5);
+    assert.match(lines[0], /Type Invoice/);
+    assert.doesNotMatch(result.text, /INV-1|INV-6|UL-1|Should skip/);
+    assert.doesNotMatch(result.text, /ACC-TITLE-777/);
+  });
+
+  it('manage-product: listed labels only, missing tolerated, no titles or buttons', () => {
+    const result = mojo.readMojo(load('manage-product.html'));
+    assert.equal(result.ok, true);
+    assert.equal(result.kind, 'product-detail');
+    const text = result.text;
+    assert.match(text, /Product: Home Fibre 100/);
+    assert.match(text, /Sign Up Date: 2024-02-01/);
+    assert.match(text, /Last Billing Date: 2026-03-01/);
+    assert.match(text, /Price: R699\.00/);
+    assert.match(text, /Promotional Wallet: R0\.00/);
+    assert.match(text, /Group: Fibre hardware/);
+    assert.doesNotMatch(text, /^Item:/m);
+    assert.doesNotMatch(text, /Serial|SKU|Order:|SN-FAKE-SHOULD-HIDE|SERIAL-SKIP|Suspend|Change Price|Bill Client/);
+  });
+
+  it('notes: off by default; when on, 3 notes, redacted, 250 cap, info-subtle skipped', () => {
+    const off = mojo.readMojo(load('notes.html'), { includeNotes: false });
+    assert.equal(off.ok, false);
+
+    const on = mojo.readMojo(load('notes.html'), { includeNotes: true });
+    assert.equal(on.ok, true);
+    assert.equal(on.kind, 'notes');
+    const lines = linesOf(on);
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /2026-03-09/);
+    assert.doesNotMatch(on.text, /agent\.a|agent\.b|agent\.c|agent\.d/);
+    assert.doesNotMatch(on.text, /Info row should be skipped|Fourth note should not/);
+    assert.doesNotMatch(on.text, /0123456789|sample\.user@example\.test|1111222233334/);
+    assert.match(on.text, /\[email\]|\[phone\]|\[id\]/);
+    assert.ok(lines.every((l) => l.length <= 250));
+  });
+
+  it('contact and dashboard: ok false, no text', () => {
+    for (const name of ['contact.html', 'dashboard.html']) {
+      const result = mojo.readMojo(load(name));
+      assert.equal(result.ok, false, name);
+      assert.equal(result.text, '');
+      assert.match(result.reason, /Open the All Products/i);
+    }
+  });
+
+  it('carts and interactions: ok false', () => {
+    for (const name of ['carts.html', 'interactions.html']) {
+      const result = mojo.readMojo(load(name));
+      assert.equal(result.ok, false, name);
+      assert.equal(result.text, '');
+    }
+  });
+
+  it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', () => {
+    const files = [
+      path.join(__dirname, '../extension/readers/mojo.js'),
+      path.join(__dirname, '../extension/content/mojo.js')
+    ];
+    const forbidden = [/click\(/, /focus\(/, /dispatchEvent\(/, /submit\(/, /\.value\s*=/, /innerHTML\s*=/];
+    for (const file of files) {
+      const src = fs.readFileSync(file, 'utf8');
+      for (const re of forbidden) {
+        assert.equal(re.test(src), false, `${path.basename(file)} matched ${re}`);
+      }
+    }
+  });
 });
