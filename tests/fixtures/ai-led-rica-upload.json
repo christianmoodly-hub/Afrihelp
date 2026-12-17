@@ -1,0 +1,192 @@
+{
+  "name": "AI-led RICA upload",
+  "product": "Fibre",
+  "expectedStage": "takeover",
+  "expectCancel": false,
+  "screening": {
+    "chip": "RICA documents",
+    "summary": "Client needs help uploading RICA documents in ClientZone after asking about a cancelation credit."
+  },
+  "messages": [
+    {
+      "from": "client",
+      "text": "Hi"
+    },
+    {
+      "from": "bot",
+      "text": "Hi, welcome to Afrihost. How can I help today?"
+    },
+    {
+      "from": "client",
+      "text": "I got a credit on my account and I want to understand the cancelation credit"
+    },
+    {
+      "from": "bot",
+      "text": "I can help with billing. A cancelation credit is applied when an order was cancelled before it billed."
+    },
+    {
+      "from": "client",
+      "text": "Ok what do I need to do?"
+    },
+    {
+      "from": "bot",
+      "text": "Please open ClientZone and go to My Account."
+    },
+    {
+      "from": "client",
+      "text": "I am there"
+    },
+    {
+      "from": "bot",
+      "text": "Under Documents, choose RICA upload and attach your ID and proof of address."
+    },
+    {
+      "from": "client",
+      "text": "Only one shows a tick"
+    },
+    {
+      "from": "bot",
+      "text": "Upload the second document so both show a tick, then tap Submit."
+    },
+    {
+      "from": "client",
+      "text": "Done"
+    },
+    {
+      "from": "bot",
+      "text": "Thanks. An agent will continue with you shortly."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 0"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 0."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 1"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 1."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 2"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 2."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 3"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 3."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 4"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 4."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 5"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 5."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 6"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 6."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 7"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 7."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 8"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 8."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 9"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 9."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 10"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 10."
+    },
+    {
+      "from": "client",
+      "text": "Still waiting step 11"
+    },
+    {
+      "from": "bot",
+      "text": "Please stay on the RICA upload page and confirm both ticks. Step note 11."
+    },
+    {
+      "from": "client",
+      "text": "Do I need anything else?"
+    },
+    {
+      "from": "bot",
+      "text": "No, keep both RICA documents uploaded in ClientZone My Account."
+    },
+    {
+      "from": "client",
+      "text": "Alright"
+    },
+    {
+      "from": "bot",
+      "text": "Confirm the RICA upload ticks in ClientZone, then wait for the agent."
+    },
+    {
+      "from": "client",
+      "text": "Both ticks are green now"
+    },
+    {
+      "from": "bot",
+      "text": "Please keep both RICA documents uploaded in ClientZone My Account while an agent joins."
+    }
+  ],
+  "expectInPrompt": [
+    "You are joining a conversation an automatic assistant started.",
+    "Do not ask for an ID number",
+    "Problem:",
+    "Already told to the client:",
+    "RICA"
+  ],
+  "expectNotInPrompt": [
+    "The client mentioned cancellation.",
+    "Ask for their ID number.",
+    "Please may I have your ID number"
+  ]
+}

@@ -26,9 +26,29 @@
   }
 
   function wantsCancel(clients) {
-    var text = clients.map(function (message) { return message.text; }).join(' ');
+    var recent = (clients || []).slice(-3);
+    var text = recent.map(function (message) { return message.text || ''; }).join(' ');
+    if (!text) return false;
     if (/\brelocat/i.test(text)) return false;
-    return /\bcancel/i.test(text);
+    // Billing / order wording is not a request to end the service.
+    if (/\bcancell?ation\s+credit\b/i.test(text)) return false;
+    if (/\bcancell?ed\s+order\b/i.test(text)) return false;
+    if (/\bwas\s+cancell?ed\b/i.test(text)) return false;
+    if (/\bcancell?(?:ed|ation)?\b[^.?\n]{0,40}\border\b[^.?\n]{0,40}\bmistake\b/i.test(text)) return false;
+    if (/\bcancel\s+the\s+order\b/i.test(text) && /\bmistake\b/i.test(text)) return false;
+    if (/\b(want|wish|need|would like|going|thinking of)\s+to\s+cancel\b/i.test(text)) return true;
+    if (/\bplease\s+cancel\b/i.test(text)) return true;
+    if (/\bcancel\s+my\s+(account|service|line|package|contract|subscription|fibre|lte|airmobile|voip|hosting|product)\b/i.test(text)) return true;
+    if (/\bcancell?ation\s+of\s+my\b/i.test(text)) return true;
+    return false;
+  }
+
+  function isTakeover(prepared, decision) {
+    if (!prepared || !decision) return false;
+    if (decision.agentSpoken) return false;
+    var list = prepared.conversational || [];
+    if (list.length <= 6) return false;
+    return list.some(function (message) { return message && message.from === 'bot'; });
   }
 
   function prepare(raw) {
@@ -73,16 +93,9 @@
       return message.from === 'you' && message.text;
     });
     var cancel = wantsCancel(clients);
-    var stage = 'greeting';
-    if (flags.signoff) stage = 'signoff';
-    else if (flags.closing) stage = 'closing';
-    else if (flags.verified) stage = problem ? 'solving' : 'verified';
-    else if (noId && !sentId) stage = 'no-id';
-    else if (sentId) stage = 'id-received';
-    else if (problem || thirdParty) stage = 'opening';
-    return {
-      stage: stage,
-      thirdParty: thirdParty && stage === 'opening',
+    var decision = {
+      stage: 'greeting',
+      thirdParty: false,
       nudge: nudge,
       image: image,
       askedForId: askedForId,
@@ -91,6 +104,17 @@
       cancel: cancel,
       sentId: sentId
     };
+    if (flags.signoff) decision.stage = 'signoff';
+    else if (flags.closing) decision.stage = 'closing';
+    else if (flags.verified) decision.stage = problem ? 'solving' : 'verified';
+    else if (isTakeover(prepared, decision)) decision.stage = 'takeover';
+    else if (noId && !sentId) decision.stage = 'no-id';
+    else if (sentId) decision.stage = 'id-received';
+    else if (problem || thirdParty) {
+      decision.stage = 'opening';
+      decision.thirdParty = !!thirdParty;
+    }
+    return decision;
   }
 
   function stageRules(decision) {
@@ -106,6 +130,9 @@
     }
     if (stage === 'verified') {
       return 'The account is verified. Do not ask for an ID number, phone number, or email. Ask one useful question about the problem, or give the next step if the status notes already name it.';
+    }
+    if (stage === 'takeover') {
+      return 'You are joining a conversation an automatic assistant started. Do not ask for an ID number, phone, email or other details the client already gave. Do not repeat a full greeting (the system already sent one). Acknowledge the latest open question in one short sentence, then give the next step from the sources. If the sources do not cover it, say you are checking.';
     }
     if (stage === 'id-received') {
       return 'The client has sent an ID number. Thank them and say you are confirming the account. Do not ask for the ID number again. Do not copy an earlier Agent line. Do not ask for a phone number or email. Do not troubleshoot yet.';
@@ -177,7 +204,7 @@
   function sourceLines(sources, stage) {
     var chosen = selectSources(sources, stage);
     if (!chosen.length) {
-      if (stage === 'verified' || stage === 'solving') {
+      if (stage === 'verified' || stage === 'solving' || stage === 'takeover') {
         return ['Sources: (none). Say you are checking. Do not invent fees, dates, notice periods, menu paths, or technical steps.'];
       }
       return [];
@@ -278,7 +305,7 @@
     }
     if (product) lines.push('Product: ' + product);
     var earlyStage = decision.stage === 'greeting' || decision.stage === 'opening' ||
-      decision.stage === 'no-id' || decision.stage === 'id-received';
+      decision.stage === 'no-id' || decision.stage === 'id-received' || decision.stage === 'takeover';
     if (earlyStage) {
       var screeningHint = screeningLine(input.screening);
       if (screeningHint) {
@@ -287,8 +314,14 @@
       }
     }
     lines.push('Chat:');
-    var chat = chatLines(prepared.promptMessages);
-    lines.push(chat.length ? chat.join('\n') : '(no messages)');
+    var digest = null;
+    if (prepared.conversational.length > 14 && root.Afrihelp.digest) {
+      digest = root.Afrihelp.digest(prepared.conversational, input.screening);
+      lines.push(digest.text || '(no messages)');
+    } else {
+      var chat = chatLines(prepared.promptMessages);
+      lines.push(chat.length ? chat.join('\n') : '(no messages)');
+    }
     if (crm) {
       var crmKind = String(input.crmKind || '').toLowerCase();
       if (crmKind === 'account') {
@@ -319,8 +352,11 @@
       image: decision.image,
       askedForId: decision.askedForId,
       cancel: decision.cancel,
+      digest: digest,
       messages: prepared.all,
       promptMessages: prepared.promptMessages
     };
   };
+
+  root.Afrihelp.wantsCancel = wantsCancel;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -214,16 +214,27 @@
     }).filter(Boolean);
   }
 
+  function outgoingTexts(messages) {
+    return (messages || []).map(function (message) {
+      if (!message) return '';
+      if (message.system || message.from === 'system') return '';
+      if (message.from !== 'you' && message.from !== 'bot' && message.from !== 'agent') return '';
+      return String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    }).filter(Boolean);
+  }
+
   function buildQuery(input) {
     input = input || {};
     var clients = clientTexts(input.messages).filter(function (text) {
       return !isFillerMessage(text);
     });
-    var recent = clients.slice(-2);
+    var recentClients = clients.slice(-2);
+    var recentOutgoing = outgoingTexts(input.messages).slice(-2);
     var parts = [];
     if (input.product) parts.push(String(input.product));
     if (input.status) parts.push(String(input.status));
-    recent.forEach(function (text) { parts.push(text); });
+    recentClients.forEach(function (text) { parts.push(text); });
+    recentOutgoing.forEach(function (text) { parts.push(text); });
     // Never include the next-reply instruction in retrieval.
     return expandQuery(parts.join(' ').replace(/\s+/g, ' ').trim());
   }
