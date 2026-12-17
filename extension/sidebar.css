@@ -14,7 +14,7 @@ main{padding:10px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 input[type=text],input[type=password],input[type=number],select,textarea{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;max-width:100%}
 textarea{width:100%;min-height:70px;resize:vertical}
-input[type=text].wide,input[type=password].wide{flex:1;min-width:0;width:100%}
+input[type=text].wide,input[type=password].wide,select.wide{flex:1;min-width:0;width:100%}
 button{font:inherit}
 .btn{padding:7px 12px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:8px;cursor:pointer}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}

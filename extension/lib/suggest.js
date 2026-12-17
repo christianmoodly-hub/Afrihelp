@@ -123,21 +123,28 @@
       if (route === 'template') {
         draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis));
         rawDraft = draft;
-      } else if (route === 'opening') {
-        var phrase = await problemPhrase(message, analysis);
-        timings = phrase.timings;
-        draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
-        rawDraft = draft;
       } else {
-        if (message.onSources) message.onSources(displaySources);
-        var result = await Afrihelp.callOllama(modelSettings(message, {
-          onDelta: function (text) {
-            if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
-          }
-        }), built.system, built.user);
-        rawDraft = Afrihelp.redact(cleanDraft(result.text));
-        draft = Afrihelp.finalDraft(built.stage, rawDraft);
-        timings = result.timings;
+        // Refuse cloud model names before any Ollama request that carries chat text.
+        var modelName = String((message && message.model) || '').trim() || 'llama3.2';
+        if (!Afrihelp.isLocalModel(modelName)) {
+          throw new Error(Afrihelp.CLOUD_REFUSAL);
+        }
+        if (route === 'opening') {
+          var phrase = await problemPhrase(message, analysis);
+          timings = phrase.timings;
+          draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
+          rawDraft = draft;
+        } else {
+          if (message.onSources) message.onSources(displaySources);
+          var result = await Afrihelp.callOllama(modelSettings(message, {
+            onDelta: function (text) {
+              if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
+            }
+          }), built.system, built.user);
+          rawDraft = Afrihelp.redact(cleanDraft(result.text));
+          draft = Afrihelp.finalDraft(built.stage, rawDraft);
+          timings = result.timings;
+        }
       }
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
