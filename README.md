@@ -34,3 +34,5 @@ On the Data tab: model name, context size (`num_ctx`, default 4096), temperature
 ## What stays on this PC
 
 Chat text is sent only to Ollama at `127.0.0.1:11434`. Help Centre and Afrihost website lookups go to `*.afrihost.com`. Nothing else is called.
+
+Suggestions use the Help Centre index only. `extension/knowledge/pack.json` (trainer notes) remains in the repo but is not loaded for drafts. Mojo CRM text is used only after the side panel links that Mojo client to the open chat (identity hashes in memory; never stored).
