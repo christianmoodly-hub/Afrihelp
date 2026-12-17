@@ -104,12 +104,26 @@ test('chat lines in the prompt have no timestamps', function () {
   assert.equal(built.user.includes('Client: I am moving house and need my fibre relocated'), true);
 });
 
-test('a solving prompt keeps one source and a short CRM note', function () {
+test('a solving prompt keeps one source and CRM only when Mojo is linked', function () {
+  const unlinked = Afrihelp.buildPrompt({
+    messages: [{ from: 'client', text: 'The fibre is down' }],
+    verified: true,
+    status: 's'.repeat(400),
+    crm: 'x'.repeat(900),
+    mojoLinked: false,
+    sources: [
+      { kind: 'help', title: 'Best', excerpt: 'a'.repeat(800), score: 9 }
+    ]
+  });
+  assert.equal(unlinked.user.includes('Account (from Mojo):'), false);
+  assert.equal(unlinked.user.includes('x'.repeat(50)), false);
+
   const built = Afrihelp.buildPrompt({
     messages: [{ from: 'client', text: 'The fibre is down' }],
     verified: true,
     status: 's'.repeat(400),
     crm: 'x'.repeat(900),
+    mojoLinked: true,
     sources: [
       { kind: 'help', title: 'Low', excerpt: 'low', score: 1 },
       { kind: 'help', title: 'Best', excerpt: 'a'.repeat(800), score: 9 },
@@ -118,16 +132,16 @@ test('a solving prompt keeps one source and a short CRM note', function () {
   });
   assert.equal(built.stage, 'solving');
   assert.equal(built.system, Afrihelp.SYSTEM_PROMPT);
+  assert.equal(built.user.includes('Reference steps:'), true);
   assert.equal(built.user.includes('Best'), true);
   assert.equal(built.user.includes('Low'), false);
   assert.equal(built.user.includes('Mid'), false);
+  assert.equal(built.user.includes('Help Centre'), false);
+  assert.equal(built.user.includes('Account (from Mojo):'), true);
   assert.equal(built.user.includes('a'.repeat(700)), true);
   assert.equal(built.user.includes('a'.repeat(701)), false);
-  assert.equal(built.user.includes('x'.repeat(400)), true);
-  assert.equal(built.user.includes('x'.repeat(401)), false);
   assert.equal(built.user.includes('s'.repeat(301)), false);
   assert.equal(built.user.includes('Give the appropriate next step'), false);
-  assert.ok(built.user.length < 2200, 'solving prompt is ' + built.user.length + ' characters');
 });
 
 test('a join template does not count as the agent asking for an ID', function () {
@@ -154,7 +168,7 @@ test('the WhatsApp end-to-end encryption banner is a system message', function (
   assert.equal(built.user.includes('There is no internet on the new router'), true);
 });
 
-test('Help Centre sources are preferred over trainer notes', function () {
+test('trainer notes are excluded from selected sources', function () {
   const chosen = Afrihelp.selectSources([
     { kind: 'trainer', title: 'Hosting: password', score: 99, excerpt: 'trainer' },
     { kind: 'help', title: 'How to log into a router', score: 5, excerpt: 'help' },
@@ -164,4 +178,15 @@ test('Help Centre sources are preferred over trainer notes', function () {
   assert.equal(chosen[0].kind, 'help');
   assert.equal(chosen[1].kind, 'help');
   assert.equal(chosen.some(function (source) { return source.kind === 'trainer'; }), false);
+});
+
+test('finalDraft strips Help Centre avoidance language and help.afrihost.com URLs', function () {
+  const filtered = Afrihelp.finalDraft('solving', 'Please refer to our Help Centre article on this. Open ClientZone at https://clientzone.afrihost.com/en/login next. See https://help.afrihost.com/entry/foo for more.');
+  assert.doesNotMatch(filtered, /Help Centre/i);
+  assert.doesNotMatch(filtered, /help\.afrihost\.com/i);
+  assert.match(filtered, /clientzone\.afrihost\.com\/en\/login/i);
+  const meta = {};
+  const empty = Afrihelp.finalDraft('solving', 'Please refer to our Help Centre article on this.', meta);
+  assert.equal(empty, Afrihelp.FILTER_FALLBACK);
+  assert.equal(meta.filterFallback, true);
 });

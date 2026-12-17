@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const nodeCrypto = require('node:crypto');
 
 const root = path.join(__dirname, '..');
 
@@ -10,7 +11,11 @@ function loadAfrihelp(files) {
     fetch: fetch,
     AbortController: AbortController,
     URL: URL,
-    TextDecoder: TextDecoder
+    TextDecoder: TextDecoder,
+    TextEncoder: TextEncoder,
+    __sha256Hex: function (payload) {
+      return nodeCrypto.createHash('sha256').update(String(payload || ''), 'utf8').digest('hex');
+    }
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);

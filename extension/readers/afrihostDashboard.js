@@ -68,8 +68,9 @@
 
   function readMessages(rootEl) {
     var list = rootEl.querySelector('.chat-messages');
-    if (!list) return [];
+    if (!list) return { messages: [], clientRaw: [] };
     var messages = [];
+    var clientRaw = [];
     Array.prototype.forEach.call(list.children, function (node) {
       if (!node || !node.classList) return;
       if (!node.classList.contains('chat-message')) return;
@@ -83,6 +84,7 @@
         raw = '[client sent an image]';
       }
       if (!raw) return;
+      if (!outgoing) clientRaw.push(raw);
       var item = {
         id: '',
         from: outgoing ? 'you' : 'client',
@@ -99,7 +101,30 @@
         messages.push(item);
       }
     });
-    return messages;
+    return { messages: messages, clientRaw: clientRaw };
+  }
+
+  function headerPhoneRaw(doc) {
+    if (!doc || !doc.querySelector) return '';
+    var node = doc.querySelector('div.chat-header div.client-details span.formatted-number') ||
+      doc.querySelector('div.client-details span.formatted-number');
+    return node ? String(node.textContent || '').trim() : '';
+  }
+
+  async function readIdentity(doc, salt, clientRawTexts) {
+    var phone = '';
+    var phoneDigits = root.Afrihelp.phoneLast9 ? root.Afrihelp.phoneLast9(headerPhoneRaw(doc)) : '';
+    if (phoneDigits && root.Afrihelp.sha256Hex) phone = await root.Afrihelp.sha256Hex(salt, phoneDigits);
+    var rawBlob = (clientRawTexts || []).join('\n');
+    var ids = root.Afrihelp.extractSaIds ? root.Afrihelp.extractSaIds(rawBlob) : [];
+    var emails = root.Afrihelp.extractEmails ? root.Afrihelp.extractEmails(rawBlob) : [];
+    var idHashes = root.Afrihelp.hashList ? await root.Afrihelp.hashList(salt, ids) : [];
+    var emailHashes = root.Afrihelp.hashList ? await root.Afrihelp.hashList(salt, emails) : [];
+    return {
+      phoneHash: phone || '',
+      idHashes: idHashes,
+      emailHashes: emailHashes
+    };
   }
 
   function fail(reason) {
@@ -114,8 +139,9 @@
     };
   }
 
-  function read(doc, loc) {
+  async function read(doc, loc, options) {
     doc = doc || (typeof document !== 'undefined' ? document : null);
+    options = options || {};
     if (!doc || !doc.querySelector) return fail('Open a chat in the dashboard, then press Reply.');
 
     var conversation = doc.querySelector('div.chat-conversation');
@@ -123,7 +149,8 @@
 
     var chatId = chatIdFromLocation(loc);
     var screening = readScreening(conversation);
-    var messages = readMessages(conversation);
+    var parsed = readMessages(conversation);
+    var messages = parsed.messages || [];
     if (!messages.length) {
       return {
         ok: false,
@@ -132,8 +159,14 @@
         title: 'Dashboard chat',
         chatId: chatId,
         messages: [],
-        screening: screening
+        screening: screening,
+        identity: null
       };
+    }
+
+    var identity = null;
+    if (options.salt) {
+      identity = await readIdentity(doc, options.salt, parsed.clientRaw || []);
     }
 
     return {
@@ -142,7 +175,8 @@
       title: 'Dashboard chat',
       chatId: chatId,
       messages: messages,
-      screening: screening
+      screening: screening,
+      identity: identity
     };
   }
 
@@ -178,8 +212,11 @@
 
   root.Afrihelp.readers.afrihostDashboard = {
     id: 'afrihost-dashboard',
-    read: function () { return read(typeof document !== 'undefined' ? document : null); },
+    read: function (options) {
+      return read(typeof document !== 'undefined' ? document : null, undefined, options || {});
+    },
     readDocument: read,
+    readIdentity: readIdentity,
     chatIdFromLocation: chatIdFromLocation,
     countOutgoing: countOutgoing,
     applyBotBaseline: applyBotBaseline

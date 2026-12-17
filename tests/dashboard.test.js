@@ -10,6 +10,7 @@ const { createRequire } = require('node:module');
 const requireFromExt = createRequire(path.join(__dirname, '../extension/package.json'));
 requireFromExt('./lib/redact.js');
 requireFromExt('./lib/chat.js');
+requireFromExt('./lib/identity.js');
 requireFromExt('./readers/afrihostDashboard.js');
 
 const reader = globalThis.Afrihelp.readers.afrihostDashboard;
@@ -23,9 +24,9 @@ function load(name, chatId) {
 }
 
 describe('afrihost dashboard reader', () => {
-  it('chat-with-screening: directions, redaction, chatId, screening', () => {
+  it('chat-with-screening: directions, redaction, chatId, screening', async () => {
     const { doc, loc } = load('chat-with-screening.html', '42');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     assert.equal(result.ok, true);
     assert.equal(result.reader, 'afrihost-dashboard');
     assert.equal(result.chatId, '42');
@@ -43,9 +44,9 @@ describe('afrihost dashboard reader', () => {
     assert.match(text, /\[email\]/);
   });
 
-  it('never reads header, sidebar or footer secrets', () => {
+  it('never reads header, sidebar or footer secrets', async () => {
     const { doc, loc } = load('chat-with-screening.html');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     const blob = JSON.stringify(result);
     assert.doesNotMatch(blob, /Secret Client Name/);
     assert.doesNotMatch(blob, /0825550199/);
@@ -53,9 +54,9 @@ describe('afrihost dashboard reader', () => {
     assert.doesNotMatch(blob, /preview leak/);
   });
 
-  it('chat-no-details: empty summary and is-notIdentified', () => {
+  it('chat-no-details: empty summary and is-notIdentified', async () => {
     const { doc, loc } = load('chat-no-details.html', '55');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     assert.equal(result.ok, true);
     assert.equal(result.chatId, '55');
     assert.equal(result.screening.chip, 'Gave no account details');
@@ -64,9 +65,9 @@ describe('afrihost dashboard reader', () => {
     assert.equal(result.screening.facts.length, 1);
   });
 
-  it('chat-no-screening: full live direction pattern', () => {
+  it('chat-no-screening: full live direction pattern', async () => {
     const { doc, loc } = load('chat-no-screening.html', '99');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     assert.equal(result.ok, true);
     assert.equal(result.screening, null);
     assert.equal(result.chatId, '99');
@@ -80,9 +81,9 @@ describe('afrihost dashboard reader', () => {
     );
   });
 
-  it('chat-attachment (unverified image structure): client media becomes image flag', () => {
+  it('chat-attachment (unverified image structure): client media becomes image flag', async () => {
     const { doc, loc } = load('chat-attachment.html', '7');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     assert.equal(result.ok, true);
     const images = result.messages.filter((m) => m.image);
     assert.equal(images.length, 1);
@@ -90,15 +91,15 @@ describe('afrihost dashboard reader', () => {
     assert.equal(images[0].text, '[client sent an image]');
   });
 
-  it('empty-state: no chat open', () => {
+  it('empty-state: no chat open', async () => {
     const { doc, loc } = load('empty-state.html');
-    const result = reader.readDocument(doc, loc);
+    const result = await reader.readDocument(doc, loc);
     assert.equal(result.ok, false);
     assert.match(result.reason, /Open a chat in the dashboard/i);
     assert.equal(result.messages.length, 0);
   });
 
-  it('applyBotBaseline relabels early outgoing as bot', () => {
+  it('applyBotBaseline relabels early outgoing as bot', async () => {
     const chat = {
       ok: true,
       messages: [
@@ -116,7 +117,7 @@ describe('afrihost dashboard reader', () => {
     assert.equal(chat.botBaseline, 2);
   });
 
-  it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', () => {
+  it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', async () => {
     const files = [
       path.join(__dirname, '../extension/readers/afrihostDashboard.js'),
       path.join(__dirname, '../extension/content/dashboard.js'),

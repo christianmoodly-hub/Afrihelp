@@ -16,14 +16,16 @@ Reference for Mojo and the Afrihost WhatsApp agent dashboard. No client values.
 - **Orders:** card header = status; labels Placed, Paid in full, Courier Company, Rica Status. Items table header includes `Stock Status`. Never recipient PII, waybill, or courier numbers.
 - **Financial Documents:** table with Document Type + Payable On / Emailed. Never card titles (may contain account numbers). Skip Unlinked Transactions.
 - **Manage Product:** labelled `div.col-3` / `label.col-3` + `div.col-9` values. Allowed labels: Product, Sign Up Date, Last Billing Date, Price, Promotional Wallet, Item, Group. Never card titles or buttons.
-- **Notes:** `div.mojo-admin-notes table`, `tr.align-middle`, `td.note-body`. Skip User column and `bg-info-subtle` rows.
-- Never read Contact, Carts, Interactions, or Dashboard in Phase 3A. Never click, focus, or submit.
+- **Notes:** `div.mojo-admin-notes table`, `tr.align-middle`, `td.note-body`. Skip User column and `bg-info-subtle` rows. Cap 8 notes × 300 characters for the reader; the prompt picks at most 4 (2 newest + 2 most relevant) and ≤900 characters.
+- **Contact (identity link only):** labels Client Name, Cell, Contact Number, Email Address, ID Number with values in `input.value`. `readIdentity` hashes phone (last 9 digits), ID (Luhn-valid 13 digits), and email with the session salt. It also hashes the client id digits from `/client/<n>/…` as `clientKey`. `kind:'identity'` never returns text. Contact still contributes nothing else to prompts. Never click, focus, or submit Contact buttons.
+- Never read Carts, Interactions, or Dashboard for CRM text. Never click, focus, or submit.
+- Trainer notes pack (`knowledge/pack.json`) remains in the repo but is **unreferenced** by suggestions; Help Centre index only.
 
 ## WhatsApp agent dashboard (`whatsapp.afrihost.com/dashboard/`)
 
 - Open chat hash: `#/agent/chats/<digits>` (chat id only).
 - Sidebar: `div.chat-sidebar`, `h3.chat-group-header`, `div.chat-sidebar-card` (`is-focused`). Do not read (names and previews).
-- Header: `div.chat-header > div.client-details` (initials, name, `span.formatted-number`). Do not read. Menu: Mark as Complete, Get Previous Chat — never touch.
+- Header: `div.chat-header > div.client-details` (initials, name, `span.formatted-number`). The header is read **only to hash** the phone in `span.formatted-number` (last 9 digits + session salt → SHA-256). Never output the raw number, name, or initials. Menu: Mark as Complete, Get Previous Chat — never touch.
 - Conversation: `div.chat-conversation` (may have `has-screening-card`).
 - Messages: `div.chat-messages > div.chat-message`. Text: `div.message-inner > div.message-content`. Time: `dl.message-meta > dt`.
   - **Outgoing (inference, verify on a live chat):** `chat-message is-reply` with read tick `dd.is-read > svg > use[xlink:href="#check-double"]`.

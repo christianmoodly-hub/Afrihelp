@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Afrihelp Chat Helper",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Drafts WhatsApp replies with Llama running on this PC. You copy the text. It never sends a message.",
   "minimum_chrome_version": "116",
   "action": {
@@ -36,12 +36,12 @@
     },
     {
       "matches": ["https://whatsapp.afrihost.com/*"],
-      "js": ["lib/redact.js", "lib/chat.js", "readers/afrihostDashboard.js", "content/dashboard.js"],
+      "js": ["lib/redact.js", "lib/chat.js", "lib/identity.js", "readers/afrihostDashboard.js", "content/dashboard.js"],
       "run_at": "document_idle"
     },
     {
       "matches": ["https://mojo.afrihost.com/*"],
-      "js": ["lib/redact.js", "readers/mojo.js", "content/mojo.js"],
+      "js": ["lib/redact.js", "lib/identity.js", "readers/mojo.js", "content/mojo.js"],
       "run_at": "document_idle"
     }
   ],

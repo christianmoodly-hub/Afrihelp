@@ -1,5 +1,4 @@
 (function () {
-  var packEntries = null;
   var knowledgeIndex = null;
 
   var PHRASE_SYSTEM = 'Name the client problem in 3 to 8 plain words. Reply with the phrase only.';
@@ -38,12 +37,12 @@
     var stage = analysis.stage;
     var help = [];
     var site = [];
-    var library = [];
     var helpError = '';
     var query = '';
     var crm = '';
+    var mojoLinked = !!message.mojoLinked;
     if (stage === 'verified' || stage === 'solving' || stage === 'takeover') {
-      crm = Afrihelp.redact(message.crm || '');
+      if (mojoLinked) crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
       query = Afrihelp.buildQuery({
         messages: analysis.messages || analysis.promptMessages || [],
@@ -60,13 +59,6 @@
           site = await searchSite(query);
         } catch (error) {
           site = [];
-        }
-        try {
-          // Trainer notes are secondary and hard-filtered by product + relevance.
-          library = Afrihelp.searchEntries(await loadPack(), Afrihelp.helpQuery(query), message.product || '')
-            .slice(0, 2);
-        } catch (error) {
-          helpError = helpError || failureText(error);
         }
       }
     }
@@ -85,16 +77,6 @@
       };
     }).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
-    })).concat(library.map(function (hit) {
-      var entry = hit.entry || hit;
-      return {
-        kind: 'trainer',
-        title: (entry.product ? entry.product + ': ' : '') + (entry.symptom || 'Trainer note'),
-        url: '',
-        score: hit.score,
-        verified: !!entry.verified,
-        excerpt: entry.fix || ''
-      };
     }));
     var displaySources = Afrihelp.selectSources(sources, stage);
     // Below the threshold, keep sources for the UI/debug but do not feed them to the model.
@@ -109,7 +91,7 @@
       closing: !!message.closing,
       signoff: !!message.signoff,
       crm: crm,
-      crmKind: message.crmKind || '',
+      mojoLinked: mojoLinked,
       screening: message.screening || null,
       sources: promptSources
     });
@@ -118,6 +100,7 @@
     var draft = '';
     var rawDraft = '';
     var draftError = '';
+    var filterFallback = false;
     var timings = null;
     try {
       if (route === 'template') {
@@ -132,8 +115,10 @@
         if (route === 'opening') {
           var phrase = await problemPhrase(message, analysis);
           timings = phrase.timings;
-          draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
-          rawDraft = draft;
+          rawDraft = Afrihelp.redact(Afrihelp.composeTemplate(analysis, phrase.text));
+          var openMeta = {};
+          draft = Afrihelp.finalDraft(built.stage, rawDraft, openMeta);
+          filterFallback = !!openMeta.filterFallback;
         } else {
           if (message.onSources) message.onSources(displaySources);
           var result = await Afrihelp.callOllama(modelSettings(message, {
@@ -142,7 +127,9 @@
             }
           }), built.system, built.user);
           rawDraft = Afrihelp.redact(cleanDraft(result.text));
-          draft = Afrihelp.finalDraft(built.stage, rawDraft);
+          var filterMeta = {};
+          draft = Afrihelp.finalDraft(built.stage, rawDraft, filterMeta);
+          filterFallback = !!filterMeta.filterFallback;
           timings = result.timings;
         }
       }
@@ -154,6 +141,7 @@
       ok: !draftError,
       draft: draft,
       error: draftError,
+      filterFallback: filterFallback,
       help: help.concat(site),
       helpError: helpError,
       query: query,
@@ -168,7 +156,8 @@
       lowConfidence: lowConfidence,
       threshold: Afrihelp.RELEVANCE_THRESHOLD,
       topScore: topHelpScore || '',
-      timings: timings
+      timings: timings,
+      mojoLinked: mojoLinked
     };
   }
 
@@ -180,15 +169,6 @@
       'Client messages:\n' + (chat || '(none)')
     );
     return { text: Afrihelp.cleanProblemPhrase(result && result.text), timings: result.timings };
-  }
-
-  async function loadPack() {
-    if (packEntries) return packEntries;
-    var response = await fetch(chrome.runtime.getURL('knowledge/pack.json'));
-    if (!response.ok) throw new Error('The notes pack could not be read.');
-    var pack = await response.json();
-    packEntries = pack.entries || [];
-    return packEntries;
   }
 
   function cleanDraft(text) {

@@ -10,10 +10,16 @@
     'Do not repeat a question the client already answered.',
     'Do not repeat an ID number, phone number, email, or account number.',
     'Only state what appears in the CRM text. Do not infer arrears from colours or classes.',
+    'Lines under Account (from Mojo) are facts about this client\'s account. You may use them to answer and to avoid asking for what is already known. Never state anything about the account that is not in them.',
+    'Never tell the client to read, visit, check, see or refer to the Help Centre, an article, a guide, a link, documentation or our website. Put the steps in your reply, in your own words, one step at a time, for a non-technical client.',
     'Lines marked Afrihost AI were sent by an automatic assistant before the agent joined. The agent has not greeted yet unless a line is marked Agent.',
     'No markdown, no headings, and no emojis unless the client used one.',
     'Reply with the message only.'
   ].join(' ');
+
+  var FILTER_FALLBACK = "I'm checking that for you.";
+  var HELP_AVOID_SENTENCE = /help\s*cent(?:re|er)|help\.afrihost\.com|knowledge\s+base|refer\s+to\s+(?:the|our|this)\s+(?:article|guide|page)|see\s+(?:the|our|this)\s+(?:article|guide|page)|visit\s+our\s+(?:website|help)|check\s+(?:the|our)\s+(?:article|guide|help)/i;
+  var HELP_AFRIHOST_URL = /https?:\/\/(?:www\.)?help\.afrihost\.com\/\S*/gi;
 
   function clientMessages(messages) {
     return (messages || []).filter(function (message) {
@@ -198,29 +204,21 @@
     var primary = rankSources((sources || []).filter(function (source) {
       return source && source.kind !== 'trainer';
     }));
-    var trainer = rankSources((sources || []).filter(function (source) {
-      return source && source.kind === 'trainer';
-    }));
-    var chosen = primary.slice(0, limit);
-    if (chosen.length < limit) chosen = chosen.concat(trainer.slice(0, limit - chosen.length));
-    return chosen;
+    return primary.slice(0, limit);
   }
 
   function sourceLines(sources, stage) {
     var chosen = selectSources(sources, stage);
     if (!chosen.length) {
       if (stage === 'verified' || stage === 'solving' || stage === 'takeover') {
-        return ['Sources: (none). Say you are checking. Do not invent fees, dates, notice periods, menu paths, or technical steps.'];
+        return ['Reference steps: (none). Say you are checking. Do not invent fees, dates, notice periods, menu paths, or technical steps.'];
       }
       return [];
     }
     var excerptMax = stage === 'solving' ? 700 : 600;
-    var lines = ['Sources:'];
+    var lines = ['Reference steps:'];
     chosen.forEach(function (source) {
-      var kind = source.kind === 'trainer'
-        ? (source.verified ? 'Trainer notes' : 'Trainer notes (unverified)')
-        : (source.kind === 'site' ? 'Afrihost website' : 'Help Centre');
-      lines.push(kind + ': ' + (source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
+      lines.push((source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
       if (source.steps && source.steps.length) {
         if (source.steps.length === 1) lines.push('Give exactly this one step. Do not add another step.');
         source.steps.forEach(function (step, index) {
@@ -256,15 +254,51 @@
     return false;
   }
 
-  function finalDraft(stage, text) {
+  function splitSentences(text) {
+    var raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) return [];
+    var parts = raw.split(/(?<=[.!?])\s+|\n+/);
+    return parts.map(function (part) { return String(part || '').trim(); }).filter(Boolean);
+  }
+
+  function stripHelpAfrihostUrls(sentence) {
+    return String(sentence || '')
+      .replace(HELP_AFRIHOST_URL, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s+([,.;:!?])/g, '$1')
+      .trim();
+  }
+
+  function filterHelpAvoidance(text, meta) {
+    var kept = [];
+    splitSentences(text).forEach(function (sentence) {
+      var cleaned = stripHelpAfrihostUrls(sentence);
+      if (!cleaned) return;
+      if (HELP_AVOID_SENTENCE.test(cleaned)) return;
+      if (/help\.afrihost\.com/i.test(cleaned)) return;
+      kept.push(cleaned);
+    });
+    if (!kept.length) {
+      if (meta) meta.filterFallback = true;
+      return FILTER_FALLBACK;
+    }
+    if (meta) meta.filterFallback = false;
+    return kept.join(' ');
+  }
+
+  function finalDraft(stage, text, meta) {
     var draft = String(text || '').trim();
-    if (stage !== 'id-received') return draft;
-    var ok = /\bthank/i.test(draft) && /\bconfirm/i.test(draft) && !asksForTheId(draft);
-    return ok ? draft : ID_RECEIVED_FALLBACK;
+    if (stage === 'id-received') {
+      var ok = /\bthank/i.test(draft) && /\bconfirm/i.test(draft) && !asksForTheId(draft);
+      draft = ok ? draft : ID_RECEIVED_FALLBACK;
+    }
+    return filterHelpAvoidance(draft, meta || null);
   }
 
   root.Afrihelp.SYSTEM_PROMPT = SYSTEM_PROMPT;
+  root.Afrihelp.FILTER_FALLBACK = FILTER_FALLBACK;
   root.Afrihelp.finalDraft = finalDraft;
+  root.Afrihelp.filterHelpAvoidance = filterHelpAvoidance;
   root.Afrihelp.selectSources = selectSources;
 
   root.Afrihelp.analyse = function (input) {
@@ -294,8 +328,11 @@
     var instruction = clip(input.instruction, solving ? 160 : 400);
     var product = clip(input.product, 40);
     var crm = '';
-    if (solving) crm = clip(input.crm, 400);
-    else if (decision.stage === 'verified') crm = clip(input.crm, 600);
+    var mojoLinked = input.mojoLinked !== false && !!input.mojoLinked;
+    if (mojoLinked) {
+      if (solving) crm = clip(input.crm, 2000);
+      else if (decision.stage === 'verified' || decision.stage === 'takeover') crm = clip(input.crm, 2000);
+    }
     var lines = ['Stage: ' + decision.stage, 'Rules: ' + stageRules(decision)].concat(extraRules(decision));
     if (solving) {
       if (status) lines.push('Already done: ' + status);
@@ -328,22 +365,7 @@
       lines.push(chat.length ? chat.join('\n') : '(no messages)');
     }
     if (crm) {
-      var crmKind = String(input.crmKind || '').toLowerCase();
-      if (crmKind === 'account') {
-        lines.push('Account standing:');
-      } else if (crmKind === 'notes') {
-        lines.push('Previous notes on this account (may be outdated)');
-      } else if (crmKind === 'payment') {
-        lines.push('Payment details:');
-      } else if (crmKind === 'orders') {
-        lines.push('Orders:');
-      } else if (crmKind === 'financial-docs') {
-        lines.push('Financial documents:');
-      } else if (crmKind === 'product-detail') {
-        lines.push('Manage Product details:');
-      } else {
-        lines.push('Products on the account:');
-      }
+      lines.push('Account (from Mojo):');
       lines.push('Do not mention account numbers, SIM numbers, or email addresses.');
       lines.push(crm);
     }
