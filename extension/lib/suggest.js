@@ -110,6 +110,7 @@
       signoff: !!message.signoff,
       crm: crm,
       crmKind: message.crmKind || '',
+      screening: message.screening || null,
       sources: promptSources
     });
 

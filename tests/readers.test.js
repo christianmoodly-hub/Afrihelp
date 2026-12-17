@@ -3,9 +3,16 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { loadAfrihelp, root } = require('./loadAfrihelp');
 
-test('the dashboard reader is an explicit stub', function () {
-  const Afrihelp = loadAfrihelp([path.join(root, 'extension/readers/afrihostDashboard.js')]);
-  const result = Afrihelp.readers.afrihostDashboard.read();
+test('the dashboard reader is no longer a stub', function () {
+  const Afrihelp = loadAfrihelp([
+    path.join(root, 'extension/lib/redact.js'),
+    path.join(root, 'extension/lib/chat.js'),
+    path.join(root, 'extension/readers/afrihostDashboard.js')
+  ]);
+  const result = Afrihelp.readers.afrihostDashboard.readDocument({
+    querySelector: function () { return null; }
+  });
   assert.equal(result.ok, false);
-  assert.equal(result.reason, 'dashboard reader not configured yet');
+  assert.equal(result.reader, 'afrihost-dashboard');
+  assert.match(result.reason, /Open a chat in the dashboard/i);
 });

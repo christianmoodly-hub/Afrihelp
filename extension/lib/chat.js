@@ -72,6 +72,20 @@
     if (!message) return null;
     var text = String(message.text || '').replace(/\s+/g, ' ').trim();
     var from = message.from === 'agent' ? 'you' : (message.from || 'client');
+    // Bot intake lines stay labelled bot so stage logic never treats them as the agent.
+    if (from === 'bot') {
+      if (!text && message.image) text = '[client sent an image]';
+      if (!text) return null;
+      return {
+        id: message.id || '',
+        from: 'bot',
+        text: text,
+        time: message.time || '',
+        image: !!message.image || text === '[client sent an image]',
+        system: false,
+        keepalive: false
+      };
+    }
     var system = from === 'system' || !!message.system || isSystemText(text);
     var keepalive = !system && from === 'you' && /^\.+$/.test(text);
     if (!text && message.image) text = '[client sent an image]';

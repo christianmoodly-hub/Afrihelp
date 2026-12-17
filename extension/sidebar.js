@@ -202,8 +202,62 @@
   function chatText() {
     if (!ui.transcript || !ui.transcript.messages) return '';
     return ui.transcript.messages.map(function (message) {
-      return (message.from === 'you' ? 'Agent: ' : 'Client: ') + message.text;
+      var who = 'Client';
+      if (message.from === 'you') who = 'Agent';
+      else if (message.from === 'bot') who = 'Afrihost AI';
+      return who + ': ' + message.text;
     }).join('\n');
+  }
+
+  function botBaselineKey(chatId) {
+    return 'botBaseline:' + String(chatId || '');
+  }
+
+  async function withBotBaseline(chat) {
+    if (!chat || !chat.ok) return chat;
+    if (chat.reader !== 'afrihost-dashboard') {
+      chat.botBaseline = chat.botBaseline || 0;
+      return chat;
+    }
+    var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
+    if (!reader || !reader.applyBotBaseline) return chat;
+    var chatId = String(chat.chatId || '');
+    if (!chatId) {
+      reader.applyBotBaseline(chat, 0);
+      return chat;
+    }
+    var key = botBaselineKey(chatId);
+    var stored = await chrome.storage.session.get(key);
+    var baseline;
+    if (Object.prototype.hasOwnProperty.call(stored, key)) {
+      baseline = Number(stored[key]) || 0;
+    } else {
+      baseline = chat.screening ? reader.countOutgoing(chat.messages) : 0;
+      var payload = {};
+      payload[key] = baseline;
+      await chrome.storage.session.set(payload);
+    }
+    reader.applyBotBaseline(chat, baseline);
+    return chat;
+  }
+
+  async function setBotBaseline(baseline) {
+    var chat = ui.transcript;
+    if (!chat || !chat.ok || chat.reader !== 'afrihost-dashboard') return;
+    var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
+    if (!reader) return;
+    baseline = Math.max(0, Number(baseline) || 0);
+    var chatId = String(chat.chatId || '');
+    if (chatId) {
+      var payload = {};
+      payload[botBaselineKey(chatId)] = baseline;
+      await chrome.storage.session.set(payload);
+    }
+    reader.applyBotBaseline(chat, baseline);
+    ui.transcript = chat;
+    saveContext();
+    render();
+    if (chat.ok) runSuggest();
   }
   function guessProduct(chat) {
     var text = (chat.messages || []).map(function (message) { return message.text; }).join(' ');
@@ -236,10 +290,32 @@
     return chat.messages.map(function (message) {
       var item = Afrihelp.annotateMessage(message);
       if (!item) return '';
-      var who = item.system ? 'System' : (item.from === 'you' ? 'You' : 'Client');
+      var who = 'Client';
+      if (item.system) who = 'System';
+      else if (item.from === 'you') who = 'You';
+      else if (item.from === 'bot') who = 'Afrihost AI';
       var time = item.time ? ' <span class="muted">' + esc(item.time) + '</span>' : '';
       return '<p class="msg"><b>' + who + '</b>' + time + ' ' + esc(Afrihelp.redact(item.text)) + '</p>';
     }).join('');
+  }
+
+  function dashboardMetaInner() {
+    var chat = ui.transcript;
+    if (!chat || !chat.ok || chat.reader !== 'afrihost-dashboard') return '';
+    var parts = [];
+    var baseline = Number(chat.botBaseline) || 0;
+    if (baseline > 0 || chat.screening) {
+      parts.push(
+        '<p class="muted">Treating ' + baseline + ' outgoing message' + (baseline === 1 ? '' : 's') +
+        ' as the Afrihost AI intake. ' +
+        '<button type="button" class="btn small" data-act="bot-mine">These are mine</button> ' +
+        '<button type="button" class="btn small" data-act="bot-all-ai">Mark all so far as AI intake</button></p>'
+      );
+    }
+    if (chat.screening && chat.screening.chip) {
+      parts.push('<p class="muted">AI screening: ' + esc(Afrihelp.redact(chat.screening.chip)) + '</p>');
+    }
+    return parts.join('');
   }
 
   function stageLabel(id) {
@@ -406,6 +482,26 @@
       lines.push('- ' + (source.title || '') + ' | ' + (source.url || '') + ' | ' + score);
     });
     if (!debug.sources || !debug.sources.length) lines.push('(none)');
+    var transcript = ui.transcript;
+    if (transcript && transcript.ok) {
+      var screening = transcript.screening;
+      if (screening) {
+        lines.push('AI screening chip: ' + (screening.chip || ''));
+        lines.push('AI screening summary: ' + (screening.summary || ''));
+        lines.push('AI screening identified: ' + (screening.identified === false ? 'false' : 'null'));
+      }
+      lines.push('Bot baseline: ' + (transcript.botBaseline == null ? 0 : transcript.botBaseline));
+      var botCount = 0;
+      var agentCount = 0;
+      var clientCount = 0;
+      (transcript.messages || []).forEach(function (message) {
+        if (!message) return;
+        if (message.from === 'bot') botCount += 1;
+        else if (message.from === 'you') agentCount += 1;
+        else if (message.from === 'client') clientCount += 1;
+      });
+      lines.push('Message counts: bot=' + botCount + ' agent=' + agentCount + ' client=' + clientCount);
+    }
     lines.push('', 'System prompt:', debug.system || '', '', 'User prompt:', debug.prompt || '');
     return Afrihelp.redact(lines.join('\n'));
   }
@@ -422,6 +518,7 @@
     }).join('');
     $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
       '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
+      '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
       '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
       '<div id="drafts">' + suggestionInner() + '</div>' +
       '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
@@ -557,7 +654,7 @@
   setInterval(updateTimers, 1000);
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false };
+    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -565,6 +662,7 @@
   function saveContext() {
     ensureContexts();
     var previous = contexts[S.active] || emptyContext();
+    var chatId = (ui.transcript && ui.transcript.chatId) || previous.chatId || '';
     contexts[S.active] = {
       transcript: ui.transcript,
       drafts: ui.drafts,
@@ -577,6 +675,7 @@
       suggesting: ui.suggesting,
       suggestStatus: ui.suggestStatus,
       chatTitle: previous.chatTitle || '',
+      chatId: chatId,
       debug: ui.debug,
       previewSources: ui.previewSources,
       firstTokenSeconds: ui.firstTokenSeconds,
@@ -618,10 +717,16 @@
   }
   function slotFor(chat) {
     ensureContexts();
-    var title = chat && chat.ok && chat.title ? chat.title : '';
-    if (title) {
+    var chatId = chat && chat.ok && chat.chatId ? String(chat.chatId) : '';
+    if (chatId) {
       for (var i = 0; i < contexts.length; i++) {
-        if (contexts[i].chatTitle === title) return i;
+        if (contexts[i].chatId === chatId) return i;
+      }
+    }
+    var title = chat && chat.ok && chat.title ? chat.title : '';
+    if (title && title !== 'Dashboard chat') {
+      for (var j = 0; j < contexts.length; j++) {
+        if (contexts[j].chatTitle === title) return j;
       }
     }
     return S.active;
@@ -636,8 +741,9 @@
     }, 800);
   }
 
-  function applyTranscript(chat) {
+  async function applyTranscript(chat) {
     if (!S) return;
+    chat = await withBotBaseline(chat || { ok: false });
     var slot = slotFor(chat);
     var switched = slot !== S.active;
     if (switched) {
@@ -647,6 +753,7 @@
       save();
     }
     if (chat && chat.ok && chat.title) contexts[slot].chatTitle = chat.title;
+    if (chat && chat.ok && chat.chatId) contexts[slot].chatId = String(chat.chatId);
     ui.transcript = chat;
     var current = S.chats[slot];
     var changed = false;
@@ -683,21 +790,23 @@
     else {
       var box = document.getElementById('transcript');
       if (box) box.innerHTML = transcriptInner();
+      var meta = document.getElementById('dashboardMeta');
+      if (meta) meta.innerHTML = dashboardMetaInner();
     }
   }
 
   async function readChat() {
     var tabs = await chrome.tabs.query({ url: ['https://web.whatsapp.com/*', 'https://whatsapp.afrihost.com/*'] });
     if (!tabs.length) {
-      applyTranscript({ ok: false, reason: 'Open WhatsApp Web or the Afrihost WhatsApp dashboard first.' });
+      await applyTranscript({ ok: false, reason: 'Open WhatsApp Web or the Afrihost WhatsApp dashboard first.' });
       return;
     }
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
       var chat = await chrome.tabs.sendMessage(tab.id, { type: 'read-chat' });
-      applyTranscript(chat || { ok: false, reason: 'The chat tab did not answer. Refresh it.' });
+      await applyTranscript(chat || { ok: false, reason: 'The chat tab did not answer. Refresh it.' });
     } catch (error) {
-      applyTranscript({ ok: false, reason: 'Refresh the chat tab so the reader can attach, then press Read chat again.' });
+      await applyTranscript({ ok: false, reason: 'Refresh the chat tab so the reader can attach, then press Read chat again.' });
     }
   }
 
@@ -828,6 +937,7 @@
         num_thread: settings.num_thread,
         crm: mojo.text || '',
         crmKind: mojo.kind || '',
+        screening: (ui.transcript && ui.transcript.screening) || null,
         signal: controller.signal,
         onSources: function (sources) {
           if (token !== suggestToken || S.active !== slot) return;
@@ -905,6 +1015,16 @@
     else if (action === 'copydebug') {
       var report = debugReport();
       if (report) copy(report);
+    }
+    else if (action === 'bot-mine') {
+      setBotBaseline(0);
+    }
+    else if (action === 'bot-all-ai') {
+      var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
+      var outgoing = reader && ui.transcript
+        ? reader.countOutgoing(ui.transcript.messages)
+        : 0;
+      setBotBaseline(outgoing);
     }
     else if (action === 'wait') { chat.waitingSince = Date.now(); save(); render(); }
     else if (action === 'stopwait') { chat.waitingSince = null; save(); render(); }

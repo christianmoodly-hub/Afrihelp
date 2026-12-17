@@ -36,7 +36,7 @@
     },
     {
       "matches": ["https://whatsapp.afrihost.com/*"],
-      "js": ["readers/afrihostDashboard.js", "content/dashboard.js"],
+      "js": ["lib/redact.js", "lib/chat.js", "readers/afrihostDashboard.js", "content/dashboard.js"],
       "run_at": "document_idle"
     },
     {

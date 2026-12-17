@@ -189,7 +189,9 @@ describe('mojo reader', () => {
   it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', () => {
     const files = [
       path.join(__dirname, '../extension/readers/mojo.js'),
-      path.join(__dirname, '../extension/content/mojo.js')
+      path.join(__dirname, '../extension/content/mojo.js'),
+      path.join(__dirname, '../extension/readers/afrihostDashboard.js'),
+      path.join(__dirname, '../extension/content/dashboard.js')
     ];
     const forbidden = [/click\(/, /focus\(/, /dispatchEvent\(/, /submit\(/, /\.value\s*=/, /innerHTML\s*=/];
     for (const file of files) {

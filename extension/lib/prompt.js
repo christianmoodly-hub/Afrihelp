@@ -10,6 +10,7 @@
     'Do not repeat a question the client already answered.',
     'Do not repeat an ID number, phone number, email, or account number.',
     'Only state what appears in the CRM text. Do not infer arrears from colours or classes.',
+    'Lines marked Afrihost AI were sent by an automatic assistant before the agent joined. The agent has not greeted yet unless a line is marked Agent.',
     'No markdown, no headings, and no emojis unless the client used one.',
     'Reply with the message only.'
   ].join(' ');
@@ -143,7 +144,9 @@
 
   function chatLines(messages) {
     return (messages || []).map(function (message) {
-      var who = message.from === 'you' ? 'Agent' : 'Client';
+      var who = 'Client';
+      if (message.from === 'you') who = 'Agent';
+      else if (message.from === 'bot') who = 'Afrihost AI';
       return who + ': ' + message.text;
     });
   }
@@ -200,6 +203,15 @@
     var text = root.Afrihelp.redact(String(value || '').trim());
     if (text.length <= max) return text;
     return text.slice(0, max);
+  }
+
+  function screeningLine(screening) {
+    if (!screening) return '';
+    var chip = clip(screening.chip, 60);
+    var summary = clip(screening.summary, 300);
+    var line = 'Afrihost AI screening (automatic, may be wrong): ' + (chip || '(none)');
+    if (summary) line += '. ' + summary;
+    return clip(line, 400);
   }
 
   var ID_RECEIVED_FALLBACK = "Thank you. I'm confirming the account now.";
@@ -265,6 +277,15 @@
       }
     }
     if (product) lines.push('Product: ' + product);
+    var earlyStage = decision.stage === 'greeting' || decision.stage === 'opening' ||
+      decision.stage === 'no-id' || decision.stage === 'id-received';
+    if (earlyStage) {
+      var screeningHint = screeningLine(input.screening);
+      if (screeningHint) {
+        lines.push(screeningHint);
+        lines.push('Use the screening only to name the problem in the empathy sentence and to avoid asking for details the client already gave. Never treat it as account verification.');
+      }
+    }
     lines.push('Chat:');
     var chat = chatLines(prepared.promptMessages);
     lines.push(chat.length ? chat.join('\n') : '(no messages)');
