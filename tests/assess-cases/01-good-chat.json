@@ -1,0 +1,35 @@
+{
+  "id": "01-good-chat",
+  "title": "Good chat covering most language items",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "My fibre is offline since this morning", "time": "09:00" },
+    { "from": "you", "text": "I am sorry about the fibre outage. That is frustrating, and I will help sort it out.", "time": "09:01" },
+    { "from": "you", "text": "Please may I confirm this is about your home fibre line?", "time": "09:01" },
+    { "from": "client", "text": "Yes home fibre", "time": "09:02" },
+    { "from": "you", "text": "Please bear with me while I check the line status.", "time": "09:02" },
+    { "from": "you", "text": "Still checking the fibre status for you.", "time": "09:04" },
+    { "from": "you", "text": "When did the lights on the ONT change, and are any of them red?", "time": "09:05" },
+    { "from": "client", "text": "LOS light is red", "time": "09:06" },
+    { "from": "you", "text": "Please reboot the ONT by unplugging power for 30 seconds, then plug it back in.", "time": "09:07" },
+    { "from": "client", "text": "It is back online now thanks", "time": "09:10" },
+    { "from": "you", "text": "Glad that restored it. Is there anything else I can assist you with today?", "time": "09:11" },
+    { "from": "client", "text": "No that is all", "time": "09:12" },
+    { "from": "you", "text": "Thank you for contacting Afrihost. Have a lovely day.", "time": "09:12" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "delay_cue": "met",
+    "periodic_check_in": "met",
+    "retention": "na",
+    "validate_client_product": "met",
+    "mojo_profile": "met",
+    "probing": "met",
+    "solution": "met",
+    "first_contact_resolution": "met",
+    "further_assistance": "met",
+    "salutation": "met"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "09-bot-only-before-join",
+  "title": "Bot intake only before the agent joins",
+  "accountVerified": false,
+  "cancelHint": false,
+  "mojoLink": null,
+  "messages": [
+    { "from": "bot", "text": "Hi, I can't wait to help you out. What is the issue today?", "time": "17:00" },
+    { "from": "client", "text": "Fibre down", "time": "17:01" },
+    { "from": "bot", "text": "Please wait while we connect you to an agent.", "time": "17:01" },
+    { "from": "you", "text": "Hi, I am sorry about the fibre. Please may I have your ID number?", "time": "17:05" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "delay_cue": "missing",
+    "probing": "missing",
+    "solution": "missing",
+    "further_assistance": "missing",
+    "salutation": "missing",
+    "mojo_profile": "missing",
+    "retention": "na"
+  }
+}

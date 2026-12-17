@@ -5,6 +5,7 @@
     "test": "node --test",
     "replay": "node tests/replay.js",
     "bench": "node tests/bench.js",
+    "assess-bench": "node tests/assess-bench.js",
     "knowledge": "node tools/build-knowledge.mjs"
   },
   "devDependencies": {

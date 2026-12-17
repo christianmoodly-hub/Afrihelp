@@ -1,0 +1,21 @@
+{
+  "id": "08-solution-without-probing",
+  "title": "Solution given without probing",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "VoIP phone has no dial tone", "time": "16:00" },
+    { "from": "you", "text": "I am sorry about the missing dial tone.", "time": "16:01" },
+    { "from": "you", "text": "Please reboot the handset and the ATA, that usually restores dial tone.", "time": "16:02" },
+    { "from": "you", "text": "Is there anything else I can assist you with?", "time": "16:03" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "probing": "missing",
+    "solution": "met",
+    "further_assistance": "met",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}

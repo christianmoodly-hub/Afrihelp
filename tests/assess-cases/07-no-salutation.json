@@ -1,0 +1,22 @@
+{
+  "id": "07-no-salutation",
+  "title": "Closing question without salutation",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "How do I change my Wi-Fi password?", "time": "15:00" },
+    { "from": "you", "text": "Happy to help with the Wi-Fi password.", "time": "15:01" },
+    { "from": "you", "text": "Open the router page, go to Wireless, set a new password, then save.", "time": "15:02" },
+    { "from": "client", "text": "Done thanks", "time": "15:04" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?", "time": "15:05" },
+    { "from": "client", "text": "No", "time": "15:06" }
+  ],
+  "expected": {
+    "solution": "met",
+    "further_assistance": "met",
+    "salutation": "missing",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}

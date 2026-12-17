@@ -1,0 +1,66 @@
+# Afrihelp scorecard assessor
+
+Press **Check scorecard** when you think a chat is done. Afrihelp reads only the human agent’s messages, grades the QA items, and suggests the closing reply.
+
+Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor cloud VMs cannot reach your local Ollama, so the bench is not run there.
+
+## Item ids
+
+| Id | Group | Decided by | Notes |
+|---|---|---|---|
+| `mojo_profile` | Opening | Code | Met when a Mojo page is linked (`matched` or agent link). |
+| `validate_client_product` | Opening | Model | Account-verified toggle is passed as extra evidence only. |
+| `empathy` | Opening | Model | |
+| `delay_cue` | Opening | Model | Cue before a delay (“bear with me…”). |
+| `periodic_check_in` | Opening | Code | Uses the `delay_cue` cite; next agent message within 5 minutes. Missing times → `manual`. |
+| `retention` | Opening | Model | `na` allowed when the client never asked to cancel their own service. |
+| `technical_accuracy` | Troubleshooting | Manual | Agent ticks. |
+| `explain_break_down` | Troubleshooting | Manual | Agent ticks. |
+| `probing` | Troubleshooting | Model | |
+| `solution` | Troubleshooting | Model | |
+| `first_contact_resolution` | Troubleshooting | Model | |
+| `anticipate_questions` | Troubleshooting | Manual | Agent ticks. |
+| `further_assistance` | Closing | Model | |
+| `salutation` | Closing | Model | |
+
+## Evidence rules
+
+- Only `from: "you"` agent messages count (bot baseline already applied).
+- Numbered `A1…An` with HH:MM time and the preceding client line (120 characters, context only).
+- Last 40 agent messages; whole evidence pack capped near 1,800 characters.
+- Bot messages are never cited and never shown as evidence.
+
+## Model calls
+
+Three sequential JSON calls (Opening, Troubleshooting, Closing):
+
+- `temperature: 0`, `format: "json"`, `num_predict` ≈ 150
+- Progress text: Checking Opening… Troubleshooting… Closing…
+- Reply shape: `{"items":[{"id":"empathy","verdict":"met|missing|na","evidence":"A3"}]}`
+
+## Validation (small-model guardrails)
+
+1. JSON must parse and contain only known ids for that group. One retry with a shorter prompt; then every item in the group becomes `unsure`.
+2. `met` requires `evidence` naming an existing agent message (`A1…An`). Otherwise → `unsure`.
+3. `na` is allowed only for `retention`.
+4. Items missing from the reply → `unsure`.
+5. UI shows the cited agent snippet (redacted, 80 characters) beside every `met`.
+6. `unsure` is shown as “Not sure, check it yourself”.
+7. Agent overrides are stored as flags per chat only (`assessOverrides`), never message text.
+
+## Closing flow after Check scorecard
+
+- If `further_assistance` is not met → draft the “anything else” closing template (`closing` stage).
+- If it is met → one tiny local model call (~16 tokens): “Is the client finished? yes or no” on the latest client message.
+  - `yes` → closing salutation (`signoff` stage)
+  - `no` → back to solving (closing flag cleared)
+
+## Bench (local only)
+
+```bash
+npm run assess-bench
+# optional:
+npm run assess-bench -- --model llama3.2
+```
+
+Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses non-local models with the same cloud guard as chat, and prints per-item agreement plus group timing.

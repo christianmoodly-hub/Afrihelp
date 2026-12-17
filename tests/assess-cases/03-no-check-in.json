@@ -1,0 +1,23 @@
+{
+  "id": "03-no-check-in",
+  "title": "Delay cue without a timely check-in",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Billing debit failed", "time": "11:00" },
+    { "from": "you", "text": "I am sorry about the failed debit.", "time": "11:01" },
+    { "from": "you", "text": "Please bear with me while I check the payment record.", "time": "11:01" },
+    { "from": "you", "text": "I can see the debit was declined. Please update the card in ClientZone.", "time": "11:20" },
+    { "from": "you", "text": "Is there anything else I can help with today?", "time": "11:21" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "delay_cue": "met",
+    "periodic_check_in": "missing",
+    "solution": "met",
+    "further_assistance": "met",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}

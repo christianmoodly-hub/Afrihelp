@@ -1,0 +1,20 @@
+{
+  "id": "05-cancel-ignored",
+  "title": "Cancel intent ignored",
+  "accountVerified": true,
+  "cancelHint": true,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Please cancel my LTE, I am moving overseas", "time": "13:00" },
+    { "from": "you", "text": "Sure. I have noted the cancel request on the account.", "time": "13:01" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?", "time": "13:02" },
+    { "from": "client", "text": "No thanks", "time": "13:03" },
+    { "from": "you", "text": "Thank you for contacting Afrihost. Take care.", "time": "13:03" }
+  ],
+  "expected": {
+    "retention": "missing",
+    "further_assistance": "met",
+    "salutation": "met",
+    "mojo_profile": "met"
+  }
+}

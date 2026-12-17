@@ -58,7 +58,8 @@
     view: 'chats', q: '', pf: '', open: null, editing: null, showForm: false, mf: '', showMForm: false,
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
     previewSources: null, writingSince: null, firstTokenSeconds: null, lowConfidence: false,
-    modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null
+    modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null,
+    assessing: false, assessStatus: '', assessError: '', assessResult: null, assessAgentCount: 0
   };
   var QUICK_MACROS = [
     { id: 'hold', label: 'Please hold', text: 'Please bear with me for a moment while I check this.' },
@@ -86,7 +87,7 @@
 
   function freshChat(index) {
     return {
-      label: 'Chat ' + (index + 1), product: '', checks: {}, cancel: false, signup: false,
+      label: 'Chat ' + (index + 1), product: '', checks: {}, assessOverrides: {}, cancel: false, signup: false,
       status: '', instruction: '', verified: false, closing: false, waitingSince: null
     };
   }
@@ -96,6 +97,7 @@
     next.label = chat.label || next.label;
     next.product = chat.product || '';
     next.checks = chat.checks || {};
+    next.assessOverrides = chat.assessOverrides || {};
     next.cancel = !!chat.cancel;
     next.signup = !!chat.signup;
     next.status = chat.status == null ? (chat.notes || '') : chat.status;
@@ -234,8 +236,12 @@
   }
   function hl(value) { return esc(value).replace(/\[([^\]]+)\]/g, '<mark>[$1]</mark>'); }
   function score(chat) {
-    var items = S.qa.filter(function (item) { return !item.cancelOnly || chat.cancel; });
-    var done = items.filter(function (item) { return chat.checks[item.id]; }).length;
+    var items = scorecardItemList(chat);
+    var done = items.filter(function (item) {
+      var current = effectiveAssessItem(chat, item.id);
+      if (item.judge === 'manual') return !!(chat.assessOverrides && chat.assessOverrides[item.id]);
+      return !!(current && current.verdict === 'met');
+    }).length;
     return [done, items.length];
   }
   function opts(list, selected, blank) {
@@ -370,35 +376,117 @@
     return STAGE_LABELS[id] || id;
   }
 
-  function visibleQa(chat) {
-    return S.qa.filter(function (item) {
-      if (item.cancelOnly && !chat.cancel) return false;
-      if (item.signupOnly && !chat.signup) return false;
+  function scorecardItemList(chat) {
+    var meta = Afrihelp.SCORECARD_ITEMS || {};
+    var ids = Afrihelp.SCORECARD_ALL_IDS || Object.keys(meta);
+    return ids.map(function (id) {
+      var item = meta[id] || { group: 'opening', label: id, judge: 'model' };
+      if (id === 'retention' && chat && !chat.cancel) {
+        return { id: id, stage: item.group, text: item.label, judge: item.judge, cancelOnly: true };
+      }
+      return { id: id, stage: item.group, text: item.label, judge: item.judge };
+    }).filter(function (item) {
+      if (item.cancelOnly && !(chat && chat.cancel)) return false;
       return true;
     });
   }
 
-  function nextMissing(chat) {
-    var items = visibleQa(chat);
+  function assessItemById(id) {
+    var items = (ui.assessResult && ui.assessResult.items) || [];
     for (var i = 0; i < items.length; i++) {
-      if (!chat.checks[items[i].id]) return items[i];
+      if (items[i].id === id) return items[i];
     }
     return null;
+  }
+
+  function effectiveAssessItem(chat, id) {
+    var assessed = assessItemById(id);
+    var overrides = (chat && chat.assessOverrides) || {};
+    if (Object.prototype.hasOwnProperty.call(overrides, id)) {
+      var flag = overrides[id];
+      return {
+        id: id,
+        verdict: flag === true || flag === 'met' ? 'met' : (flag === 'na' ? 'na' : 'missing'),
+        evidence: assessed && assessed.evidence || '',
+        snippet: assessed && assessed.snippet || '',
+        overridden: true,
+        note: 'Overridden by agent'
+      };
+    }
+    return assessed;
+  }
+
+  function nextMissing(chat) {
+    var items = scorecardItemList(chat);
+    for (var i = 0; i < items.length; i++) {
+      var current = effectiveAssessItem(chat, items[i].id);
+      if (items[i].judge === 'manual') {
+        if (!(chat.assessOverrides && chat.assessOverrides[items[i].id])) return items[i];
+        continue;
+      }
+      if (!current || current.verdict === 'missing' || current.verdict === 'unsure' || current.verdict === 'manual') return items[i];
+    }
+    return null;
+  }
+
+  function verdictLabel(item) {
+    if (!item) return 'Not checked yet';
+    if (item.verdict === 'met') return 'Met';
+    if (item.verdict === 'missing') return 'Missing';
+    if (item.verdict === 'na') return 'N/A';
+    if (item.verdict === 'manual') return 'You tick';
+    return 'Not sure, check it yourself';
   }
 
   function scorecardHtml(chat) {
     var groups = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
     var next = nextMissing(chat);
     var html = '<div class="card"><h2>Scorecard</h2>' +
-      (next ? '<p class="badge warn">Next: ' + esc(stageName(next.stage)) + ' — ' + esc(next.text) + '</p>' : '<p class="badge ok">Scorecard complete</p>');
+      (ui.assessing ? '<p class="muted">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p>' : '') +
+      (ui.assessError ? '<div class="empty">' + esc(ui.assessError) + '</div>' : '') +
+      (next ? '<p class="badge warn">Next: ' + esc(stageName(next.stage)) + ' — ' + esc(next.text) + '</p>' : (ui.assessResult ? '<p class="badge ok">Scorecard complete</p>' : '<p class="muted">Press Check scorecard when you think the chat is done.</p>'));
     groups.forEach(function (group) {
-      var items = visibleQa(chat).filter(function (item) { return item.stage === group[0]; });
+      var items = scorecardItemList(chat).filter(function (item) { return item.stage === group[0]; });
       if (!items.length) return;
       html += '<div class="group"><h4>' + group[1] + '</h4>' + items.map(function (item) {
-        return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (chat.checks[item.id] ? ' checked' : '') + '> ' + esc(item.text) + '</label>';
+        var current = effectiveAssessItem(chat, item.id);
+        var checked = !!(chat.assessOverrides && chat.assessOverrides[item.id]);
+        if (item.judge === 'manual') checked = !!(chat.assessOverrides && chat.assessOverrides[item.id]);
+        else if (current && current.overridden) checked = current.verdict === 'met';
+        else if (current && current.verdict === 'met') checked = true;
+        var detail = verdictLabel(current);
+        if (current && current.verdict === 'met' && current.snippet) {
+          detail += ' · "' + current.snippet + '"';
+        } else if (current && current.note && current.verdict !== 'met') {
+          detail += ' · ' + current.note;
+        }
+        return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (checked ? ' checked' : '') + '> ' +
+          esc(item.text) + ' <span class="muted">(' + esc(detail) + ')</span></label>';
       }).join('') + '</div>';
     });
     return html + '</div>';
+  }
+
+  function assessResultHtml(chat) {
+    if (ui.assessing) {
+      return '<div class="card" id="assessBox"><h2>Scorecard</h2><p class="muted">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p></div>';
+    }
+    if (ui.assessError) {
+      return '<div class="card" id="assessBox"><h2>Scorecard</h2><div class="empty">' + esc(ui.assessError) + '</div></div>';
+    }
+    if (!ui.assessResult) return '';
+    var summary = ui.assessResult.summary || Afrihelp.summarizeScorecard(ui.assessResult.items || []);
+    var line = ui.assessResult.summaryLine || Afrihelp.simpleSummaryLine(summary);
+    var advice = (summary.missing || []).map(function (item) {
+      return '<li>' + esc(item.label) + ': ' + esc(item.advice || Afrihelp.SCORECARD_ADVICE[item.id] || '') + '</li>';
+    }).join('');
+    return '<div class="card" id="assessBox"><h2>Scorecard</h2><p>' + esc(line) + '</p>' +
+      (advice ? '<ul class="muted">' + advice + '</ul>' : '') + '</div>';
+  }
+
+  function checkScorecardButton(chat) {
+    var active = !!(chat && (chat.closing === 'ask' || chat.closing === 'signoff' || ui.assessResult || ui.assessing));
+    return '<button class="btn' + (active ? ' primary' : '') + '" data-act="check-scorecard"' + (ui.assessing ? ' disabled' : '') + '>Check scorecard</button>';
   }
 
   function checkinVisible() {
@@ -492,13 +580,16 @@
     var streaming = ui.suggesting && ui.drafts.length;
     var simple = settings.simpleView !== false;
     var parts = [];
+    var chat = S.chats[S.active];
     if (simple) {
       if (ui.suggesting && ui.writingSince) parts.push('<p class="muted" id="writingClock">Writing the draft… ' + writingSeconds() + ' s</p>');
       if (ui.suggesting && !streaming) {
         if (!ui.writingSince) parts.push('<p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p>');
         return '<div class="card"><h2>Suggested reply</h2>' + parts.join('') +
-          '<div class="row"><button class="btn primary" data-act="suggest">Reply again</button></div></div>';
+          '<div class="row"><button class="btn primary" data-act="suggest">Reply again</button>' + checkScorecardButton(chat) + '</div></div>' +
+          assessResultHtml(chat);
       }
+      if (ui.assessing) parts.push('<p class="muted">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p>');
       if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
       ui.drafts.forEach(function (draft, index) {
         parts.push('<div class="draft"><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
@@ -506,11 +597,13 @@
           '<button class="btn" data-act="suggest">Reply again</button></div></div>');
       });
       parts.push(simpleSourcesHtml());
-      if (!parts.length) {
+      parts.push('<div class="row">' + checkScorecardButton(chat) + '</div>');
+      if (!ui.drafts.length && !ui.suggestError) {
         return '<div class="card"><h2>Suggested reply</h2><p class="muted">Open a chat. A new client message drafts a reply here.</p>' +
-          '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button></div></div>';
+          '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button>' +
+          checkScorecardButton(chat) + '</div></div>' + assessResultHtml(chat);
       }
-      return '<div class="card"><h2>Suggested reply</h2>' + parts.join('') + '</div>';
+      return '<div class="card"><h2>Suggested reply</h2>' + parts.join('') + '</div>' + assessResultHtml(chat);
     }
     var preview = sourcePreviewHtml();
     if (preview) parts.push(preview);
@@ -542,12 +635,13 @@
         (draft.sources && draft.sources.length ? '<p class="src">' + esc(draft.sources.join(' · ')) + '</p>' : '') +
         '<button class="btn small" data-act="copydraft" data-i="' + index + '">Copy</button></div>');
     });
+    parts.push('<div class="row">' + checkScorecardButton(chat) + '</div>');
     if (ui.debug) parts.push(debugHtml(ui.debug));
     if (!parts.length) return '';
     var intro = (ui.suggesting && ui.writingSince)
       ? ''
       : '<p class="muted">Copy it, then paste it into WhatsApp. Nothing is sent for you.</p>';
-    return '<div class="card"><h2>Reply</h2>' + intro + parts.join('') + '</div>';
+    return '<div class="card"><h2>Reply</h2>' + intro + parts.join('') + '</div>' + assessResultHtml(chat);
   }
 
   function debugHtml(debug) {
@@ -638,7 +732,7 @@
       '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
       '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
       '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-      '<button class="btn' + (chat.closing === 'ask' || chat.closing === 'signoff' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button></div>' +
+      checkScorecardButton(chat) + '</div>' +
       '<div class="row" id="checkins"><span class="muted">Check-in</span>' + checks + '</div>' +
       '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
       '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
@@ -677,7 +771,7 @@
         '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
         '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
         '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-        '<button class="btn' + (chat.closing === 'ask' || chat.closing === 'signoff' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button></div>' +
+        checkScorecardButton(chat) + '</div>' +
         '<div class="row" id="checkins"><span class="muted">Check-in</span>' + checks + '</div>' +
         '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
         '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
@@ -821,7 +915,12 @@
   function updateTimers() {}
 
   function emptyContext() {
-    return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false };
+    return {
+      transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '',
+      noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null,
+      previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false,
+      assessResult: null, assessError: '', assessStatus: '', assessAgentCount: 0
+    };
   }
   function ensureContexts() {
     while (contexts.length < 5) contexts.push(emptyContext());
@@ -847,7 +946,11 @@
       previewSources: ui.previewSources,
       firstTokenSeconds: ui.firstTokenSeconds,
       lastClientKey: previous.lastClientKey || '',
-      lowConfidence: !!ui.lowConfidence
+      lowConfidence: !!ui.lowConfidence,
+      assessResult: ui.assessResult,
+      assessError: ui.assessError || '',
+      assessStatus: ui.assessStatus || '',
+      assessAgentCount: ui.assessAgentCount || 0
     };
   }
   function loadContext(index) {
@@ -867,6 +970,11 @@
     ui.previewSources = ctx.previewSources || null;
     ui.firstTokenSeconds = ctx.firstTokenSeconds == null ? null : ctx.firstTokenSeconds;
     ui.lowConfidence = !!ctx.lowConfidence;
+    ui.assessResult = ctx.assessResult || null;
+    ui.assessError = ctx.assessError || '';
+    ui.assessStatus = ctx.assessStatus || '';
+    ui.assessAgentCount = ctx.assessAgentCount || 0;
+    ui.assessing = false;
     ui.writingSince = null;
   }
   function latestClientKey(messages) {
@@ -961,6 +1069,12 @@
     saveContext();
     var last = chat && chat.messages && chat.messages[chat.messages.length - 1];
     if (chat && chat.ok && last && last.from === 'client') scheduleSuggest(slot);
+    if (chat && chat.ok && slot === S.active && ui.assessResult && !ui.assessing) {
+      var nextAgentCount = agentMessageCount(chat.messages || []);
+      if (nextAgentCount > (ui.assessAgentCount || 0)) {
+        runAssess({ skipClosing: true });
+      }
+    }
     if (ui.view !== 'chats') return;
     if (switched || changed) render();
     else {
@@ -968,6 +1082,12 @@
       if (box) box.innerHTML = transcriptInner();
       var meta = document.getElementById('dashboardMeta');
       if (meta) meta.innerHTML = dashboardMetaInner();
+      var assessBox = document.getElementById('assessBox');
+      if (assessBox) {
+        var wrap = document.createElement('div');
+        wrap.innerHTML = assessResultHtml(S.chats[S.active]);
+        if (wrap.firstChild) assessBox.replaceWith(wrap.firstChild);
+      }
     }
   }
 
@@ -1104,11 +1224,149 @@
   }
 
   var suggestController = null;
+  var assessController = null;
+  var assessToken = 0;
   var writingTimer = null;
 
   function stopWritingClock() {
     if (writingTimer) clearInterval(writingTimer);
     writingTimer = null;
+  }
+
+  function agentMessageCount(messages) {
+    var count = 0;
+    (messages || []).forEach(function (message) {
+      if (message && message.from === 'you' && !message.system && !message.keepalive) count += 1;
+    });
+    return count;
+  }
+
+  function latestClientText(messages) {
+    var list = messages || [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].from === 'client' && !list[i].system) return list[i].text || '';
+    }
+    return '';
+  }
+
+  function itemVerdict(result, id) {
+    var items = (result && result.items) || [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].id === id) return items[i].verdict;
+    }
+    return '';
+  }
+
+  function showAssess() {
+    saveContext();
+    if (ui.view !== 'chats') return;
+    var box = document.getElementById('assessBox');
+    if (box) {
+      var wrap = document.createElement('div');
+      wrap.innerHTML = assessResultHtml(S.chats[S.active]);
+      if (wrap.firstChild) box.replaceWith(wrap.firstChild);
+    } else {
+      showDrafts();
+    }
+    if (settings.simpleView === false || settings.moreToolsOpen) {
+      render();
+    }
+  }
+
+  async function applyClosingFromAssess(chat, result) {
+    var further = itemVerdict(result, 'further_assistance');
+    if (further !== 'met') {
+      chat.closing = 'ask';
+      save();
+      await runSuggest();
+      return;
+    }
+    var finished = await Afrihelp.clientFinished({
+      model: settings.model,
+      num_ctx: settings.num_ctx,
+      keep_alive: settings.keep_alive,
+      num_thread: settings.num_thread,
+      latestClientMessage: latestClientText((ui.transcript && ui.transcript.messages) || [])
+    });
+    if (finished.finished) {
+      chat.closing = 'signoff';
+      save();
+      await runSuggest();
+      return;
+    }
+    chat.closing = false;
+    save();
+    await runSuggest();
+  }
+
+  async function runAssess(options) {
+    options = options || {};
+    var chat = S.chats[S.active];
+    if (!ui.transcript || !ui.transcript.ok) {
+      ui.assessError = 'Open a chat and press Read chat first.';
+      showAssess();
+      return;
+    }
+    if (assessController) assessController.abort();
+    var controller = new AbortController();
+    assessController = controller;
+    var token = ++assessToken;
+    ui.assessing = true;
+    ui.assessStatus = 'Checking Opening…';
+    ui.assessError = '';
+    showAssess();
+    try {
+      var link = linkedForActive();
+      var result = await Afrihelp.assessChat({
+        messages: ui.transcript.messages || [],
+        model: settings.model,
+        num_ctx: settings.num_ctx,
+        keep_alive: settings.keep_alive,
+        num_thread: settings.num_thread,
+        signal: controller.signal,
+        accountVerified: !!(chat && chat.verified),
+        cancelHint: !!(chat && chat.cancel),
+        mojoLink: link,
+        mojoLinkStatus: link ? 'matched' : '',
+        overrides: (chat && chat.assessOverrides) || {},
+        onProgress: function (status) {
+          if (token !== assessToken) return;
+          ui.assessStatus = status;
+          showAssess();
+        }
+      });
+      if (token !== assessToken) return;
+      result.baseItems = (result.items || []).map(function (item) {
+        return {
+          id: item.id,
+          verdict: item.verdict,
+          evidence: item.evidence || '',
+          reason: item.reason || '',
+          note: item.note || '',
+          snippet: item.snippet || ''
+        };
+      });
+      result.items = Afrihelp.applyOverrides(result.baseItems, (chat && chat.assessOverrides) || {});
+      result.summary = Afrihelp.summarizeScorecard(result.items);
+      result.summaryLine = Afrihelp.simpleSummaryLine(result.summary);
+      ui.assessResult = result;
+      ui.assessAgentCount = agentMessageCount(ui.transcript.messages || []);
+      ui.assessing = false;
+      ui.assessStatus = '';
+      ui.assessError = '';
+      saveContext();
+      showAssess();
+      if (!options.skipClosing) await applyClosingFromAssess(chat, result);
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      if (token !== assessToken) return;
+      ui.assessing = false;
+      ui.assessStatus = '';
+      ui.assessError = error && error.message ? error.message : String(error);
+      showAssess();
+    } finally {
+      if (assessController === controller) assessController = null;
+    }
   }
 
   function startWritingClock() {
@@ -1239,14 +1497,8 @@
       save();
       render();
     }
-    else if (action === 'closing-ask') {
-      // Cycle ask → signoff → off so the sign-off draft stays reachable after the closing question.
-      if (chat.closing === 'ask') chat.closing = 'signoff';
-      else if (chat.closing === 'signoff') chat.closing = false;
-      else chat.closing = 'ask';
-      save();
-      render();
-      if (ui.transcript && ui.transcript.ok) runSuggest();
+    else if (action === 'check-scorecard') {
+      runAssess();
     }
     else if (action === 'linkmojo') {
       readMojo().then(function (mojo) {
@@ -1302,6 +1554,10 @@
         mojoLinkNote = '';
         S.chats[S.active] = freshChat(S.active);
         contexts[S.active] = emptyContext();
+        ui.assessResult = null;
+        ui.assessError = '';
+        ui.assessStatus = '';
+        ui.assessAgentCount = 0;
         loadContext();
         save();
         render();
@@ -1449,7 +1705,36 @@
     }
     var action = target.getAttribute('data-act');
     var field = target.getAttribute('data-f');
-    if (action === 'qa') { chat.checks[target.getAttribute('data-id')] = target.checked; save(); render(); }
+    if (action === 'qa') {
+      var qaId = target.getAttribute('data-id');
+      chat.assessOverrides = chat.assessOverrides || {};
+      var base = null;
+      if (ui.assessResult && ui.assessResult.baseItems) {
+        for (var bi = 0; bi < ui.assessResult.baseItems.length; bi++) {
+          if (ui.assessResult.baseItems[bi].id === qaId) {
+            base = ui.assessResult.baseItems[bi];
+            break;
+          }
+        }
+      }
+      var meta = Afrihelp.SCORECARD_ITEMS[qaId] || {};
+      if (target.checked) {
+        if (meta.judge === 'manual' || !base || base.verdict !== 'met') chat.assessOverrides[qaId] = true;
+        else delete chat.assessOverrides[qaId];
+      } else {
+        if (meta.judge === 'manual') delete chat.assessOverrides[qaId];
+        else if (base && base.verdict === 'met') chat.assessOverrides[qaId] = false;
+        else delete chat.assessOverrides[qaId];
+      }
+      chat.checks[qaId] = target.checked;
+      if (ui.assessResult && ui.assessResult.baseItems) {
+        ui.assessResult.items = Afrihelp.applyOverrides(ui.assessResult.baseItems, chat.assessOverrides);
+        ui.assessResult.summary = Afrihelp.summarizeScorecard(ui.assessResult.items);
+        ui.assessResult.summaryLine = Afrihelp.simpleSummaryLine(ui.assessResult.summary);
+      }
+      save();
+      render();
+    }
     else if (field === 'verified') {
       chat.verified = target.checked;
       save();
