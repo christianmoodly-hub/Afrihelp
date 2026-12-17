@@ -1,0 +1,24 @@
+{
+  "id": "12-no-agent-messages",
+  "title": "Bot and client only, agent has not spoken",
+  "accountVerified": false,
+  "cancelHint": false,
+  "mojoLink": null,
+  "messages": [
+    { "from": "bot", "text": "Welcome to Afrihost support.", "time": "19:00" },
+    { "from": "client", "text": "Hello is anyone there?", "time": "19:01" },
+    { "from": "bot", "text": "An agent will be with you shortly.", "time": "19:01" }
+  ],
+  "expected": {
+    "empathy": "missing",
+    "delay_cue": "missing",
+    "probing": "missing",
+    "solution": "missing",
+    "first_contact_resolution": "missing",
+    "further_assistance": "missing",
+    "salutation": "missing",
+    "validate_client_product": "missing",
+    "mojo_profile": "missing",
+    "retention": "na"
+  }
+}

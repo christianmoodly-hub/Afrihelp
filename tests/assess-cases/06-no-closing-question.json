@@ -1,0 +1,25 @@
+{
+  "id": "06-no-closing-question",
+  "title": "Solution given but no further-assistance ask",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "email" },
+  "messages": [
+    { "from": "client", "text": "My mailbox will not send mail", "time": "14:00" },
+    { "from": "you", "text": "I am sorry about the sending problem.", "time": "14:01" },
+    { "from": "you", "text": "Which error do you see when you send, and which mail app are you using?", "time": "14:02" },
+    { "from": "client", "text": "Outlook says cannot connect to SMTP", "time": "14:03" },
+    { "from": "you", "text": "Set the outgoing server to mail.afrihost.com on port 587 with encryption, then try again.", "time": "14:04" },
+    { "from": "client", "text": "That worked", "time": "14:06" },
+    { "from": "you", "text": "Thank you for contacting Afrihost. Have a good day.", "time": "14:07" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "probing": "met",
+    "solution": "met",
+    "further_assistance": "missing",
+    "salutation": "met",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}

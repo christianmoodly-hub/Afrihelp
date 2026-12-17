@@ -239,19 +239,22 @@
       stop: STOP
     };
     if (options.num_thread) ollamaOptions.num_thread = options.num_thread;
+    var stream = !(input && input.stream === false);
+    var payload = {
+      model: options.model,
+      stream: stream,
+      keep_alive: options.keep_alive,
+      options: ollamaOptions,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: prompt }
+      ]
+    };
+    if (input && input.format) payload.format = input.format;
     var fetchOptions = {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({
-        model: options.model,
-        stream: true,
-        keep_alive: options.keep_alive,
-        options: ollamaOptions,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: prompt }
-        ]
-      })
+      body: JSON.stringify(payload)
     };
     if (input && input.signal) fetchOptions.signal = input.signal;
     try {
@@ -271,7 +274,14 @@
     }
     var streamed;
     try {
-      streamed = await readStream(response, input && input.onDelta);
+      if (!stream) {
+        var body = await response.json().catch(function () { return {}; });
+        var whole = body.message && body.message.content;
+        if (input && input.onDelta && whole) input.onDelta(String(whole));
+        streamed = { text: whole ? String(whole).trim() : '', timings: timingsOf(body) };
+      } else {
+        streamed = await readStream(response, input && input.onDelta);
+      }
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
       throw error;

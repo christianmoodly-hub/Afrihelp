@@ -1,0 +1,24 @@
+{
+  "id": "02-no-empathy",
+  "title": "Agent jumps to steps with no empathy",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "phone" },
+  "messages": [
+    { "from": "client", "text": "My LTE has no signal today", "time": "10:00" },
+    { "from": "you", "text": "Please tell me which lights are on the router.", "time": "10:01" },
+    { "from": "client", "text": "Signal light is off", "time": "10:02" },
+    { "from": "you", "text": "Move the router closer to a window and reboot it.", "time": "10:03" },
+    { "from": "you", "text": "Is there anything else I can assist you with?", "time": "10:05" }
+  ],
+  "expected": {
+    "empathy": "missing",
+    "delay_cue": "missing",
+    "probing": "met",
+    "solution": "met",
+    "mojo_profile": "met",
+    "further_assistance": "met",
+    "salutation": "missing",
+    "retention": "na"
+  }
+}
