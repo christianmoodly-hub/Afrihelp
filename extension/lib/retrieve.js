@@ -54,6 +54,8 @@
   // Weak / mismatched hits (router admin password vs Wi-Fi password articles) land below it.
   var RELEVANCE_THRESHOLD = 24;
 
+  var PRODUCT_MATCH_BOOST = 1.15;
+
   var INTENTS = [
     {
       id: 'router-login',
@@ -87,6 +89,55 @@
       test: /fibre\s+is\s+slow|slow\s+fibre|speeds?\s+are\s+slow|slow\s+speeds?/i,
       boost: [/slow fibre speeds/i],
       phrases: ['slow fibre', 'slow speeds']
+    },
+    {
+      id: 'rica-docs',
+      crossProduct: true,
+      test: /\brica\b|sim\s+regist/i,
+      boost: [/rica/i, /sim regist/i],
+      phrases: ['rica', 'documents', 'upload']
+    },
+    {
+      id: 'clientzone-nav',
+      crossProduct: true,
+      test: /client\s*zone|\bmy account\b/i,
+      boost: [/client\s*zone|my account/i],
+      phrases: ['clientzone', 'my account']
+    },
+    {
+      id: 'uploads-docs',
+      crossProduct: true,
+      test: /\bupload\b.{0,40}\bdocuments?\b|\bdocuments?\b.{0,40}\bupload\b|\bupload\b.{0,40}\b(rica|id|proof)\b/i,
+      boost: [/upload|document/i],
+      phrases: ['upload', 'documents']
+    },
+    {
+      id: 'invoices-statements',
+      crossProduct: true,
+      test: /\binvoices?\b|\bstatements?\b/i,
+      boost: [/invoice|statement/i],
+      phrases: ['invoice', 'statement']
+    },
+    {
+      id: 'debit-payment',
+      crossProduct: true,
+      test: /debit\s+order|payment\s+(?:problem|issue|failed|failing)|failed\s+payment/i,
+      boost: [/debit order|payment/i],
+      phrases: ['debit order', 'payment']
+    },
+    {
+      id: 'clientzone-login',
+      crossProduct: true,
+      test: /password\s+reset|reset\s+(?:my\s+)?password|log\s*in(?:\s+to)?\s+client\s*zone|client\s*zone\s+log\s*in/i,
+      boost: [/password|client\s*zone|log\s*in/i],
+      phrases: ['password reset', 'clientzone login']
+    },
+    {
+      id: 'contact-details',
+      crossProduct: true,
+      test: /updat(?:e|ing)\s+contact|change\s+(?:my\s+)?(?:email|phone|cellphone|contact)/i,
+      boost: [/contact|email|phone|cellphone/i],
+      phrases: ['contact details']
     }
   ];
 
@@ -191,6 +242,22 @@
     options = options || {};
     if (options.product) return String(options.product);
     return inferProduct(query);
+  }
+
+  function hasCrossProductTopic(query) {
+    var text = String(query || '');
+    return INTENTS.some(function (intent) {
+      return intent.crossProduct && intent.test.test(text);
+    });
+  }
+
+  function wantsHostingUpload(query) {
+    return /\bhosting\b|\bwebsite\b|\bftp\b|\bfilezilla\b|\bcpanel\b/i.test(String(query || ''));
+  }
+
+  function isUploadNoiseArticle(doc) {
+    var blob = String(doc.chunk.title || '') + ' ' + String(doc.chunk.url || '') + ' ' + String(doc.chunk.section || '');
+    return /\bfilezilla\b|\bftp\b|publish\s+your\s+website/i.test(blob);
   }
 
   function bareMessage(text) {
@@ -352,7 +419,12 @@
     options = options || {};
     var index = indexOrChunks && indexOrChunks.docs ? indexOrChunks : prepareKnowledge(indexOrChunks || []);
     var limit = options.limit || 8;
-    var product = wantedProduct(query, options);
+    var crossProduct = hasCrossProductTopic(query);
+    // Hard filter only when the agent picked a product and the query is not a cross-product topic.
+    // Query-text inference never hard-filters; it may only boost.
+    var pickerProduct = options.product ? String(options.product).trim() : '';
+    var hardFilterProduct = (!crossProduct && pickerProduct) ? pickerProduct : '';
+    var boostProduct = crossProduct ? '' : (pickerProduct || inferProduct(query));
     var originalText = normalize(query);
     var expandedText = expandQuery(query);
     var originalTokens = tokenize(originalText);
@@ -371,15 +443,18 @@
     if (!weighted.length) return [];
     var namedModel = /ws5200|ws7100|ax3|ex511|\b825\b|huawei|tp-?link|d-?link/i.test(query);
     var meshOk = mentionsMesh(query);
+    var hostingUpload = wantsHostingUpload(query);
     var ranked = [];
     index.docs.forEach(function (doc) {
       var chunkProduct = String(doc.chunk.product || '');
-      if (product && !productMatches(product, chunkProduct)) return;
+      if (hardFilterProduct && !productMatches(hardFilterProduct, chunkProduct)) return;
       var score = bm25(index, doc, weighted) + titleBoost(index, doc, originalTokens, originalText, expandedText);
       score += intentBoost(doc, query);
+      if (boostProduct && productMatches(boostProduct, chunkProduct)) score *= PRODUCT_MATCH_BOOST;
       if (!namedModel && doc.chunk.router) score *= 0.55;
       if (!meshOk && isMeshArticle(doc)) score *= 0.12;
       if (wantsRouterAdminAccess(query) && isWifiCredentialArticle(doc)) score *= 0.2;
+      if (!hostingUpload && isUploadNoiseArticle(doc)) score *= 0.18;
       if (score <= 0) return;
       ranked.push({
         title: doc.chunk.title,
@@ -463,6 +538,7 @@
   }
 
   root.Afrihelp.RELEVANCE_THRESHOLD = RELEVANCE_THRESHOLD;
+  root.Afrihelp.PRODUCT_MATCH_BOOST = PRODUCT_MATCH_BOOST;
   root.Afrihelp.isConfident = isConfident;
   root.Afrihelp.expandQuery = expandQuery;
   root.Afrihelp.buildQuery = buildQuery;
@@ -471,6 +547,7 @@
   root.Afrihelp.retrieve = retrieve;
   root.Afrihelp.stepsForReply = stepsForReply;
   root.Afrihelp.inferProduct = inferProduct;
+  root.Afrihelp.hasCrossProductTopic = hasCrossProductTopic;
   root.Afrihelp.needsGuidedSteps = needsGuidedSteps;
   root.Afrihelp.isRealStep = isRealStep;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
