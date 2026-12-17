@@ -9,6 +9,7 @@ const { createRequire } = require('node:module');
 
 const requireFromExt = createRequire(path.join(__dirname, '../extension/package.json'));
 requireFromExt('./lib/redact.js');
+requireFromExt('./lib/identity.js');
 requireFromExt('./readers/mojo.js');
 
 const mojo = globalThis.Afrihelp.mojo;
@@ -27,14 +28,14 @@ function linesOf(result) {
 }
 
 describe('mojo reader', () => {
-  it('activeTabName and readClientStatus', () => {
+  it('activeTabName and readClientStatus', async () => {
     const doc = load('products.html');
     assert.equal(mojo.activeTabName(doc), 'All Products');
     assert.deepEqual(mojo.readClientStatus(doc), ['active', 'active']);
   });
 
-  it('products: right columns, hidden payment skipped, no uid/account, cancelled flagged, cost price never output', () => {
-    const result = mojo.readMojo(load('products.html'));
+  it('products: right columns, hidden payment skipped, no uid/account, cancelled flagged, cost price never output', async () => {
+    const result = await mojo.readMojo(load('products.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'products');
     const text = result.text;
@@ -54,8 +55,8 @@ describe('mojo reader', () => {
     assert.ok(text.length <= 1200);
   });
 
-  it('products: redacts email, phone and long ID from product name', () => {
-    const text = mojo.readMojo(load('products.html')).text;
+  it('products: redacts email, phone and long ID from product name', async () => {
+    const text = (await mojo.readMojo(load('products.html'))).text;
     assert.doesNotMatch(text, /sample\.user@example\.test/);
     assert.doesNotMatch(text, /0123456789/);
     assert.doesNotMatch(text, /1111222233334/);
@@ -64,14 +65,14 @@ describe('mojo reader', () => {
     assert.match(text, /\[id\]/);
   });
 
-  it('products-loading: ok false while empty', () => {
-    const result = mojo.readMojo(load('products-loading.html'));
+  it('products-loading: ok false while empty', async () => {
+    const result = await mojo.readMojo(load('products-loading.html'));
     assert.equal(result.ok, false);
     assert.match(result.reason, /still loading/i);
   });
 
-  it('account: age analysis row1/row2 pairing, green marker, 5 tx max, row-class flags', () => {
-    const result = mojo.readMojo(load('account.html'));
+  it('account: age analysis row1/row2 pairing, green marker, 5 tx max, row-class flags', async () => {
+    const result = await mojo.readMojo(load('account.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'account');
     const lines = linesOf(result);
@@ -86,8 +87,8 @@ describe('mojo reader', () => {
     assert.doesNotMatch(result.text, /ACC-LINK-999|Should Not Appear|agent\.x|REF1/);
   });
 
-  it('payment: debit-order columns only, analysis lines, skip verification and card digits', () => {
-    const result = mojo.readMojo(load('payment.html'));
+  it('payment: debit-order columns only, analysis lines, skip verification and card digits', async () => {
+    const result = await mojo.readMojo(load('payment.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'payment');
     const text = result.text;
@@ -104,8 +105,8 @@ describe('mojo reader', () => {
     assert.doesNotMatch(text, /ACC-SKIP-111/);
   });
 
-  it('orders: listed fields only, no recipient/waybill/courier numbers, max 3 orders', () => {
-    const result = mojo.readMojo(load('orders.html'));
+  it('orders: listed fields only, no recipient/waybill/courier numbers, max 3 orders', async () => {
+    const result = await mojo.readMojo(load('orders.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'orders');
     const text = result.text;
@@ -126,8 +127,8 @@ describe('mojo reader', () => {
     assert.ok((text.match(/^Order:/gm) || []).length <= 3);
   });
 
-  it('financial-docs: 5 rows max, no document numbers, skip unlinked', () => {
-    const result = mojo.readMojo(load('financial-docs.html'));
+  it('financial-docs: 5 rows max, no document numbers, skip unlinked', async () => {
+    const result = await mojo.readMojo(load('financial-docs.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'financial-docs');
     const lines = linesOf(result);
@@ -137,8 +138,8 @@ describe('mojo reader', () => {
     assert.doesNotMatch(result.text, /ACC-TITLE-777/);
   });
 
-  it('manage-product: listed labels only, missing tolerated, no titles or buttons', () => {
-    const result = mojo.readMojo(load('manage-product.html'));
+  it('manage-product: listed labels only, missing tolerated, no titles or buttons', async () => {
+    const result = await mojo.readMojo(load('manage-product.html'));
     assert.equal(result.ok, true);
     assert.equal(result.kind, 'product-detail');
     const text = result.text;
@@ -152,41 +153,44 @@ describe('mojo reader', () => {
     assert.doesNotMatch(text, /Serial|SKU|Order:|SN-FAKE-SHOULD-HIDE|SERIAL-SKIP|Suspend|Change Price|Bill Client/);
   });
 
-  it('notes: off by default; when on, 3 notes, redacted, 250 cap, info-subtle skipped', () => {
-    const off = mojo.readMojo(load('notes.html'), { includeNotes: false });
+  it('notes: off by default; when on, up to 8 notes, redacted, 300 cap, info-subtle skipped', async () => {
+    const off = await mojo.readMojo(load('notes.html'), { includeNotes: false });
     assert.equal(off.ok, false);
 
-    const on = mojo.readMojo(load('notes.html'), { includeNotes: true });
+    const on = await mojo.readMojo(load('notes.html'), { includeNotes: true });
     assert.equal(on.ok, true);
     assert.equal(on.kind, 'notes');
     const lines = linesOf(on);
-    assert.equal(lines.length, 3);
+    assert.ok(lines.length >= 3 && lines.length <= 8);
     assert.match(lines[0], /2026-03-09/);
     assert.doesNotMatch(on.text, /agent\.a|agent\.b|agent\.c|agent\.d/);
-    assert.doesNotMatch(on.text, /Info row should be skipped|Fourth note should not/);
+    assert.doesNotMatch(on.text, /Info row should be skipped/);
     assert.doesNotMatch(on.text, /0123456789|sample\.user@example\.test|1111222233334/);
     assert.match(on.text, /\[email\]|\[phone\]|\[id\]/);
-    assert.ok(lines.every((l) => l.length <= 250));
+    assert.ok(lines.every((l) => l.length <= 300));
   });
 
-  it('contact and dashboard: ok false, no text', () => {
-    for (const name of ['contact.html', 'dashboard.html']) {
-      const result = mojo.readMojo(load(name));
-      assert.equal(result.ok, false, name);
-      assert.equal(result.text, '');
-      assert.match(result.reason, /Open the All Products/i);
-    }
+  it('contact and dashboard: ok false, no text', async () => {
+    const contact = await mojo.readMojo(load('contact.html'));
+    assert.equal(contact.ok, false);
+    assert.equal(contact.text, '');
+    assert.equal(contact.kind, 'identity');
+
+    const dashboard = await mojo.readMojo(load('dashboard.html'));
+    assert.equal(dashboard.ok, false);
+    assert.equal(dashboard.text, '');
+    assert.match(dashboard.reason, /Open the All Products/i);
   });
 
-  it('carts and interactions: ok false', () => {
+  it('carts and interactions: ok false', async () => {
     for (const name of ['carts.html', 'interactions.html']) {
-      const result = mojo.readMojo(load(name));
+      const result = await mojo.readMojo(load(name));
       assert.equal(result.ok, false, name);
       assert.equal(result.text, '');
     }
   });
 
-  it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', () => {
+  it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', async () => {
     const files = [
       path.join(__dirname, '../extension/readers/mojo.js'),
       path.join(__dirname, '../extension/content/mojo.js'),

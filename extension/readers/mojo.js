@@ -3,8 +3,8 @@
 
   var PRODUCT_LINE_CAP = 40;
   var PRODUCT_CHAR_CAP = 1200;
-  var NOTE_CHAR_CAP = 250;
-  var NOTE_ROW_CAP = 3;
+  var NOTE_CHAR_CAP = 300;
+  var NOTE_ROW_CAP = 8;
   var TX_ROW_CAP = 5;
   var DOC_ROW_CAP = 5;
   var ORDER_CAP = 3;
@@ -77,7 +77,17 @@
   }
 
   function fail(kind, reason) {
-    return { ok: false, kind: kind || '', tabName: '', text: '', count: 0, reason: reason || OPEN_REASON, lines: [] };
+    return {
+      ok: false,
+      kind: kind || '',
+      tabName: '',
+      text: '',
+      count: 0,
+      reason: reason || OPEN_REASON,
+      lines: [],
+      clientKey: '',
+      identity: null
+    };
   }
 
   function okResult(kind, lines, extraReason) {
@@ -89,7 +99,67 @@
       text: lines.join('\n'),
       count: lines.length,
       reason: extraReason || '',
-      lines: lines
+      lines: lines,
+      clientKey: '',
+      identity: null
+    };
+  }
+
+  function labelledInputValue(pane, labels) {
+    if (!pane || !pane.querySelectorAll) return '';
+    var wanted = (labels || []).map(function (label) { return String(label || '').toLowerCase(); });
+    var rows = pane.querySelectorAll('.row, .form-group, tr');
+    var found = '';
+    Array.prototype.forEach.call(rows, function (row) {
+      if (found) return;
+      var labelEl = row.querySelector('div.col-3, label.col-3, label, .col-form-label');
+      var labelText = String((labelEl && (labelEl.textContent || labelEl.innerText)) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!labelText) return;
+      var hit = wanted.some(function (want) { return labelText === want || labelText.indexOf(want) !== -1; });
+      if (!hit) return;
+      var input = row.querySelector('input, textarea');
+      if (input && input.value != null) found = String(input.value);
+    });
+    return found;
+  }
+
+  async function readIdentity(doc, salt) {
+    var pane = activePane(doc) || doc;
+    var tab = activeTabName(doc).toLowerCase();
+    var href = '';
+    try {
+      href = String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.href) ||
+        (typeof location !== 'undefined' ? location.href : '') || '');
+    } catch (error) {
+      href = '';
+    }
+    var clientKey = root.Afrihelp.hashClientKey ? await root.Afrihelp.hashClientKey(salt, href) : '';
+    if (tab.indexOf('contact') === -1) {
+      return { kind: 'identity', clientKey: clientKey, phoneHashes: [], idHash: '', emailHash: '', text: '' };
+    }
+    var cell = labelledInputValue(pane, ['cell', 'contact number', 'phone']);
+    var email = labelledInputValue(pane, ['email address', 'email']);
+    var idRaw = labelledInputValue(pane, ['id number', 'identity number']);
+    var phoneDigits = root.Afrihelp.phoneLast9 ? root.Afrihelp.phoneLast9(cell) : '';
+    var phoneHashes = [];
+    if (phoneDigits && root.Afrihelp.sha256Hex) {
+      phoneHashes.push(await root.Afrihelp.sha256Hex(salt, phoneDigits));
+    }
+    var idDigits = String(idRaw || '').replace(/\D/g, '');
+    var idHash = '';
+    if (idDigits && root.Afrihelp.isValidSaId && root.Afrihelp.isValidSaId(idDigits) && root.Afrihelp.sha256Hex) {
+      idHash = await root.Afrihelp.sha256Hex(salt, idDigits);
+    }
+    var emailNorm = String(email || '').trim().toLowerCase();
+    var emailHash = '';
+    if (emailNorm && root.Afrihelp.sha256Hex) emailHash = await root.Afrihelp.sha256Hex(salt, emailNorm);
+    return {
+      kind: 'identity',
+      clientKey: clientKey,
+      phoneHashes: phoneHashes,
+      idHash: idHash,
+      emailHash: emailHash,
+      text: ''
     };
   }
 
@@ -587,25 +657,48 @@
     return '';
   }
 
-  function readMojo(doc, options) {
+  async function readMojo(doc, options) {
     options = options || {};
     var tabName = activeTabName(doc);
     var pane = activePane(doc) || doc;
     var kind = detectKind(pane, options);
     var result;
+    var href = '';
+    try {
+      href = String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.href) ||
+        (typeof location !== 'undefined' ? location.href : '') || '');
+    } catch (error) {
+      href = '';
+    }
 
     if (kind === 'products') result = readProducts(doc);
     else if (kind === 'account') result = readAccountStanding(doc);
     else if (kind === 'notes') result = readNotes(doc, NOTE_ROW_CAP);
     else if (kind === 'notes-disabled') {
-      result = fail('notes', 'Turn on “Include last 3 Mojo notes” in Data settings, or open All Products / Account / Payment / Orders / Financial Documents / Manage Product.');
+      result = fail('notes', 'Turn on “Include Mojo notes” in Data settings, or open All Products / Account / Payment / Orders / Financial Documents / Manage Product.');
     } else if (kind === 'payment') result = readPayment(doc);
     else if (kind === 'orders') result = readOrders(doc);
     else if (kind === 'financial-docs') result = readFinancialDocs(doc);
     else if (kind === 'product-detail') result = readProductDetail(doc);
-    else result = fail('', OPEN_REASON);
+    else if (/contact/i.test(tabName)) {
+      result = fail('identity', 'Contact tab is used only to link this Mojo client to the chat.');
+      result.kind = 'identity';
+    } else result = fail('', OPEN_REASON);
 
     result.tabName = tabName;
+    if (options.salt && root.Afrihelp.hashClientKey) {
+      result.clientKey = await root.Afrihelp.hashClientKey(options.salt, href);
+    }
+    if (options.salt && /contact/i.test(tabName)) {
+      result.identity = await readIdentity(doc, options.salt);
+      if (result.identity && result.identity.clientKey) result.clientKey = result.identity.clientKey;
+      result.ok = true;
+      result.text = '';
+      result.lines = [];
+      result.count = 0;
+      result.kind = 'identity';
+      result.reason = '';
+    }
     return result;
   }
 
@@ -619,6 +712,9 @@
     readFinancialDocs: readFinancialDocs,
     readProductDetail: readProductDetail,
     readNotes: readNotes,
-    readMojo: readMojo
+    readIdentity: readIdentity,
+    readMojo: readMojo,
+    NOTE_ROW_CAP: NOTE_ROW_CAP,
+    NOTE_CHAR_CAP: NOTE_CHAR_CAP
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

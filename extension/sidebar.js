@@ -1,7 +1,12 @@
 (function () {
   'use strict';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: false, simpleView: true, moreToolsOpen: false };
-  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: false, simpleView: true, moreToolsOpen: false };
+  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var sessionSalt = '';
+  var mojoLinks = {};
+  var mojoSnapshot = {};
+  var mojoLinkNote = '';
+  var lastMojoClientKey = '';
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
   var GUESSES = [
@@ -109,9 +114,37 @@
       warnMin: 3,
       chats: chats,
       qa: clone(QA),
-      playbook: clone(Afrihelp.PACK || []),
       macros: clone(MC)
     };
+  }
+
+  function ensureSessionSalt() {
+    if (sessionSalt) return sessionSalt;
+    var bytes = new Uint8Array(16);
+    if (crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    sessionSalt = Array.prototype.map.call(bytes, function (b) {
+      var h = b.toString(16);
+      return h.length === 1 ? '0' + h : h;
+    }).join('');
+    return sessionSalt;
+  }
+
+  function clearMojoState() {
+    mojoLinks = {};
+    mojoSnapshot = {};
+    mojoLinkNote = '';
+    lastMojoClientKey = '';
+    ui.mojoSummary = '';
+  }
+
+  function activeChatId() {
+    return (ui.transcript && ui.transcript.chatId) || (contexts[S.active] && contexts[S.active].chatId) || '';
+  }
+
+  function linkedForActive() {
+    var chatId = activeChatId();
+    return chatId ? mojoLinks[chatId] || null : null;
   }
 
   function save() {
@@ -136,7 +169,7 @@
     var numThread = raw.num_thread === '' || raw.num_thread == null ? '' : parseInt(raw.num_thread, 10);
     if (numThread !== '' && (!isFinite(numThread) || numThread <= 0)) numThread = '';
     if (numThread !== '' && numThread > 64) numThread = 64;
-    var includeMojoNotes = raw.includeMojoNotes === true || raw.includeMojoNotes === 'true' || raw.includeMojoNotes === 1;
+    var includeMojoNotes = raw.includeMojoNotes !== false && raw.includeMojoNotes !== 'false' && raw.includeMojoNotes !== 0;
     var simpleView = raw.simpleView !== false && raw.simpleView !== 'false' && raw.simpleView !== 0;
     var moreToolsOpen = raw.moreToolsOpen === true || raw.moreToolsOpen === 'true' || raw.moreToolsOpen === 1;
     return {
@@ -291,7 +324,7 @@
   }
 
   function renderNav() {
-    var tabs = [['chats', 'Chats'], ['playbook', 'Playbook'], ['macros', 'Macros'], ['data', 'Data']];
+    var tabs = [['chats', 'Chats'], ['macros', 'Macros'], ['data', 'Data']];
     $('#nav').innerHTML = tabs.map(function (tab) {
       return '<button data-act="view" data-v="' + tab[0] + '" class="' + (ui.view === tab[0] ? 'on' : '') + '">' + tab[1] + '</button>';
     }).join('');
@@ -368,9 +401,8 @@
     return html + '</div>';
   }
 
-  function checkinVisible(chat) {
-    if (!chat || !chat.waitingSince) return false;
-    return (Date.now() - chat.waitingSince) >= S.warnMin * 60 * 1000;
+  function checkinVisible() {
+    return true;
   }
 
   function closingFlags(chat) {
@@ -393,18 +425,21 @@
     return Math.floor((Date.now() - ui.writingSince) / 1000);
   }
 
+  function sourceLinkHtml(source) {
+    var title = source.title || 'Untitled';
+    if (!source.url) return esc(title);
+    return '<a href="' + esc(source.url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>';
+  }
+
   function sourcePreviewHtml() {
     if (!ui.previewSources) return '';
     if (!ui.previewSources.length) return '<p class="src"><span class="badge warn">No source found</span></p>';
     var low = ui.previewSources.some(function (source) { return source.lowConfidence; }) || !!ui.lowConfidence;
     return (low ? '<p class="src"><span class="badge warn">Low-confidence source</span></p>' : '') +
+      '<p class="src muted">Open for yourself:</p>' +
       ui.previewSources.map(function (source) {
-        var title = source.title || 'Untitled';
-        var heading = source.url
-          ? '<a href="' + esc(source.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>'
-          : esc(title);
         var excerpt = Afrihelp.redact(String(source.excerpt || '')).slice(0, 300);
-        return '<p class="src"><b>' + heading + '</b></p>' + (excerpt ? '<p class="src">' + esc(excerpt) + '</p>' : '');
+        return '<p class="src"><b>' + sourceLinkHtml(source) + '</b></p>' + (excerpt ? '<p class="src">' + esc(excerpt) + '</p>' : '');
       }).join('');
   }
 
@@ -417,11 +452,24 @@
       if (ui.lowConfidence) return '<p class="src"><span class="badge warn">Low-confidence source</span></p>';
       return '';
     }
-    var lines = sources.map(function (source) {
-      return '<p class="src">' + esc(source.title || 'Untitled') + '</p>';
+    var lines = '<p class="src muted">Open for yourself:</p>' + sources.map(function (source) {
+      return '<p class="src">' + sourceLinkHtml(source) + '</p>';
     }).join('');
     if (ui.lowConfidence) lines = '<p class="src"><span class="badge warn">Low-confidence source</span></p>' + lines;
     return lines;
+  }
+
+  function mojoStatusHtml() {
+    var link = linkedForActive();
+    var line = Afrihelp.mojoStatusLine
+      ? Afrihelp.mojoStatusLine(link, mojoSnapshot)
+      : 'Mojo: not linked to this chat. Open the Contact tab or press "Use this Mojo page for this chat".';
+    var button = '';
+    if (!link) {
+      button = ' <button class="btn small" data-act="linkmojo">Use this Mojo page for this chat</button>';
+    }
+    if (mojoLinkNote) line += ' ' + mojoLinkNote;
+    return '<p class="muted" id="mojoLinkStatus">' + esc(line) + button + '</p>';
   }
 
   function statusLineInner() {
@@ -437,8 +485,7 @@
     }
     var decision = decisionFor(S.chats[S.active]);
     bits.push(stageLabel(decision.stage));
-    if (ui.mojoSummary) bits.push(ui.mojoSummary);
-    return '<p class="muted" id="statusLine">' + esc(bits.join(' · ')) + '</p>';
+    return '<p class="muted" id="statusLine">' + esc(bits.join(' · ')) + '</p>' + mojoStatusHtml();
   }
 
   function suggestionInner() {
@@ -551,6 +598,14 @@
       lines.push('- ' + (source.title || '') + ' | ' + (source.url || '') + ' | ' + score);
     });
     if (!debug.sources || !debug.sources.length) lines.push('(none)');
+    var link = linkedForActive();
+    lines.push('Mojo linked: ' + (link ? ('yes via ' + (link.via || 'agent')) : 'no'));
+    if (debug.filterFallback) lines.push('Help-avoidance filter: fell back to checking template');
+    Object.keys(mojoSnapshot || {}).forEach(function (kind) {
+      var item = mojoSnapshot[kind];
+      if (!item) return;
+      lines.push('Mojo snapshot ' + kind + ': age=' + Afrihelp.mojoAgeLabel(Date.now() - item.at) + ' chars=' + String(item.text || '').length);
+    });
     var transcript = ui.transcript;
     if (transcript && transcript.ok) {
       var screening = transcript.screening;
@@ -583,14 +638,12 @@
       '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
       '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
       '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-      '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
-      '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
-      '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
-      '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
+      '<button class="btn' + (chat.closing === 'ask' || chat.closing === 'signoff' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button></div>' +
+      '<div class="row" id="checkins"><span class="muted">Check-in</span>' + checks + '</div>' +
       '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
       '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
       scorecardHtml(chat) +
-      '<div class="card"><div class="row"><button class="btn" data-act="view" data-v="playbook">Playbook</button><button class="btn" data-act="view" data-v="macros">Macros</button>' +
+      '<div class="card"><div class="row"><button class="btn" data-act="view" data-v="macros">Macros</button>' +
       (ui.debug ? '<button class="btn small" data-act="copydebug">Copy debug report</button>' : '') +
       '</div>' + (ui.debug ? debugHtml(ui.debug) : '') + '</div>';
   }
@@ -600,7 +653,7 @@
     var decision = decisionFor(chat);
     var stageText = stageLabel(decision.stage) + (decision.thirdParty ? ' · account holder' : '');
     var slots = S.chats.map(function (item, index) {
-      return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + '</small><span class="t" data-timer="' + index + '"></span></button>';
+      return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + '</small></button>';
     }).join('');
     var checks = QUICK_MACROS.map(function (macro) {
       return '<button class="btn small" data-act="copycheckin" data-id="' + macro.id + '">' + esc(macro.label) + '</button>';
@@ -618,20 +671,18 @@
       $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
         '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
         '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
+        mojoStatusHtml() +
         '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
         '<div id="drafts">' + suggestionInner() + '</div>' +
         '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
         '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
         '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-        '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
-        '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
-        '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
-        '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
+        '<button class="btn' + (chat.closing === 'ask' || chat.closing === 'signoff' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button></div>' +
+        '<div class="row" id="checkins"><span class="muted">Check-in</span>' + checks + '</div>' +
         '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
         '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
         scorecardHtml(chat);
     }
-    updateTimers();
   }
 
   function matches(entry, query, product) {
@@ -748,46 +799,26 @@
       '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
       '<div class="row"><label>Reply length <input type="number" min="16" max="2048" id="ollamaPredict" value="' + settings.num_predict + '" style="width:80px"></label>' +
       '<label>Threads <input type="number" min="1" max="64" id="ollamaThread" value="' + esc(settings.num_thread) + '" style="width:70px" placeholder="auto"></label></div>' +
-      '<label class="lbl"><input type="checkbox" id="includeMojoNotes"' + (settings.includeMojoNotes ? ' checked' : '') + '> Include last 3 Mojo notes</label>' +
+      '<label class="lbl"><input type="checkbox" id="includeMojoNotes"' + (settings.includeMojoNotes ? ' checked' : '') + '> Include Mojo notes</label>' +
       '<label class="lbl"><input type="checkbox" id="simpleView"' + (settings.simpleView !== false ? ' checked' : '') + '> Simple view</label>' +
       '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
       '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
       '<p class="muted">Context size, temperature, keep-alive, and reply length are sent with every model reply. Leave Threads blank to use Ollama’s own default. Leave Ollama running. Mojo notes stay off unless you tick the box above.</p></div>' +
       '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com or the Afrihost WhatsApp dashboard and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. Simple view keeps Copy and Reply again up front; open More tools for the scorecard and notes.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
-      '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
+      '<div class="card"><h2>Backup</h2><p class="muted">Macros and chat slots are saved in this extension. The WhatsApp transcript and Mojo snapshots are not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
       '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Status notes are facts already done. The stage decides whether the reply asks for an ID.</li><li>Mojo is read-only. Open All Products or Account, then press Reply. Account numbers, UIDs, and Contact details are never copied into the draft.</li></ul></div>';
   }
 
   function render() {
     renderNav();
+    if (ui.view === 'playbook') ui.view = 'chats';
     if (ui.view === 'chats') renderChats();
-    else if (ui.view === 'playbook') renderPlaybook();
     else if (ui.view === 'macros') renderMacros();
     else renderData();
   }
 
-  function updateTimers() {
-    var nodes = document.querySelectorAll('[data-timer]');
-    for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i];
-      var chat = S.chats[+node.getAttribute('data-timer')];
-      if (!chat || !chat.waitingSince) {
-        node.textContent = '';
-        node.className = node.className.replace(' warn', '');
-        continue;
-      }
-      var seconds = Math.floor((Date.now() - chat.waitingSince) / 1000);
-      var minutes = Math.floor(seconds / 60);
-      var remain = seconds % 60;
-      node.textContent = '⏱ ' + (minutes < 10 ? '0' : '') + minutes + ':' + (remain < 10 ? '0' : '') + remain;
-      var warn = seconds >= S.warnMin * 60;
-      node.className = node.className.replace(' warn', '') + (warn ? ' warn' : '');
-    }
-    var row = document.getElementById('checkins');
-    if (row && S) row.hidden = !checkinVisible(S.chats[S.active]);
-  }
-  setInterval(updateTimers, 1000);
+  function updateTimers() {}
 
   function emptyContext() {
     return { transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '', noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null, previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false };
@@ -889,7 +920,16 @@
       save();
     }
     if (chat && chat.ok && chat.title) contexts[slot].chatTitle = chat.title;
-    if (chat && chat.ok && chat.chatId) contexts[slot].chatId = String(chat.chatId);
+    var previousChatId = contexts[slot].chatId || '';
+    if (chat && chat.ok && chat.chatId) {
+      var nextChatId = String(chat.chatId);
+      if (previousChatId && previousChatId !== nextChatId) {
+        delete mojoLinks[previousChatId];
+        mojoSnapshot = {};
+        mojoLinkNote = '';
+      }
+      contexts[slot].chatId = nextChatId;
+    }
     ui.transcript = chat;
     var current = S.chats[slot];
     var changed = false;
@@ -939,7 +979,7 @@
     }
     var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
     try {
-      var chat = await chrome.tabs.sendMessage(tab.id, { type: 'read-chat' });
+      var chat = await chrome.tabs.sendMessage(tab.id, { type: 'read-chat', salt: ensureSessionSalt() });
       await applyTranscript(chat || { ok: false, reason: 'The chat tab did not answer. Refresh it.' });
     } catch (error) {
       await applyTranscript({ ok: false, reason: 'Refresh the chat tab so the reader can attach, then press Read chat again.' });
@@ -980,37 +1020,86 @@
     })[0];
   }
 
+  function bindMojoLink(clientKey, via) {
+    var chatId = activeChatId();
+    if (!chatId || !clientKey) return null;
+    mojoLinks[chatId] = { clientKey: clientKey, via: via || 'agent', at: Date.now() };
+    mojoLinkNote = '';
+    return mojoLinks[chatId];
+  }
+
+  function ingestMojoResult(result) {
+    if (!result) return { text: '', kind: '', summary: '', linked: false };
+    var chatId = activeChatId();
+    var link = chatId ? mojoLinks[chatId] : null;
+    var clientKey = result.clientKey || (result.identity && result.identity.clientKey) || '';
+    if (clientKey) lastMojoClientKey = clientKey;
+
+    if (result.identity && chatId && ui.transcript && ui.transcript.identity) {
+      var match = Afrihelp.matchIdentities(ui.transcript.identity, result.identity);
+      if (match.status === 'matched') {
+        link = bindMojoLink(clientKey || result.identity.clientKey, match.via);
+      } else if (match.status === 'mismatch') {
+        mojoLinkNote = 'Phone does not match. Link by ID/email or press Use this Mojo page for this chat.';
+      }
+    }
+
+    if (link && clientKey && link.clientKey && clientKey !== link.clientKey) {
+      delete mojoLinks[chatId];
+      mojoSnapshot = {};
+      mojoLinkNote = 'Mojo page changed to a different client. Not linked.';
+      link = null;
+    }
+
+    if (result.ok && result.kind && result.kind !== 'identity') {
+      if (link && (!clientKey || clientKey === link.clientKey)) {
+        mojoSnapshot = Afrihelp.mergeMojoSnapshot(mojoSnapshot, result);
+        lastMojoClientKey = clientKey || lastMojoClientKey;
+      }
+    }
+
+    link = chatId ? mojoLinks[chatId] : null;
+    var linked = !!(link && link.clientKey);
+    var crm = linked
+      ? Afrihelp.buildCrmBlock(mojoSnapshot, (chatId && ui.transcript && ui.transcript.messages) ? Afrihelp.buildQuery({ messages: ui.transcript.messages, product: S.chats[S.active].product || '' }) : '', !!settings.includeMojoNotes)
+      : { text: '', debug: [] };
+    var productHint = linked ? Afrihelp.productFromSnapshot(mojoSnapshot, crm.text) : '';
+    return {
+      text: crm.text || '',
+      kind: 'mojo',
+      summary: Afrihelp.mojoStatusLine(link, mojoSnapshot),
+      linked: linked,
+      productHint: productHint,
+      debug: crm.debug || [],
+      via: link ? link.via : '',
+      clientKey: link ? link.clientKey : ''
+    };
+  }
+
   async function readMojo() {
     var tabs;
     try {
       tabs = await chrome.tabs.query({ url: 'https://mojo.afrihost.com/*' });
     } catch (error) {
-      return { text: '', kind: '', summary: '' };
+      return ingestMojoResult(null);
     }
-    if (!tabs.length) return { text: '', kind: '', summary: '' };
+    if (!tabs.length) return ingestMojoResult(null);
     var tab = await preferMojoTab(tabs);
-    if (!tab) return { text: '', kind: '', summary: '' };
+    if (!tab) return ingestMojoResult(null);
     try {
       var result = await chrome.tabs.sendMessage(tab.id, {
         type: 'read-mojo',
-        includeNotes: !!settings.includeMojoNotes
+        includeNotes: !!settings.includeMojoNotes,
+        salt: ensureSessionSalt()
       });
-      if (!result || !result.ok) {
-        return {
-          text: '',
-          kind: (result && result.kind) || '',
-          summary: (result && result.reason) || 'Refresh the Mojo tab, then press Reply again.'
-        };
-      }
-      var kind = result.kind || 'products';
-      var count = result.count || 0;
-      return {
-        text: result.text || '',
-        kind: kind,
-        summary: 'Mojo: ' + kind + ' (' + count + (count === 1 ? ' line)' : ' lines)')
-      };
+      return ingestMojoResult(result);
     } catch (error) {
-      return { text: '', kind: '', summary: 'Refresh the Mojo tab so the account can be read, then press Reply again.' };
+      return {
+        text: '',
+        kind: '',
+        summary: 'Refresh the Mojo tab so the account can be read, then press Reply again.',
+        linked: false
+      };
     }
   }
 
@@ -1060,6 +1149,8 @@
     var mojo = await readMojo();
     if (token !== suggestToken || S.active !== slot) return;
     ui.mojoSummary = mojo.summary || '';
+    var product = chat.product || '';
+    if (mojo.linked && mojo.productHint) product = mojo.productHint;
     showDrafts();
     var response;
     try {
@@ -1067,7 +1158,8 @@
         messages: messages,
         status: chat.status || '',
         instruction: chat.instruction || '',
-        product: chat.product,
+        product: product,
+        mojoLinked: !!mojo.linked,
         verified: !!chat.verified,
         closing: closingFlags(chat).closing,
         signoff: closingFlags(chat).signoff,
@@ -1077,8 +1169,7 @@
         keep_alive: settings.keep_alive,
         num_predict: settings.num_predict,
         num_thread: settings.num_thread,
-        crm: mojo.text || '',
-        crmKind: mojo.kind || '',
+        crm: mojo.linked ? (mojo.text || '') : '',
         screening: (ui.transcript && ui.transcript.screening) || null,
         signal: controller.signal,
         onSources: function (sources) {
@@ -1119,7 +1210,10 @@
       lowConfidence: !!response.lowConfidence,
       threshold: response.threshold == null ? Afrihelp.RELEVANCE_THRESHOLD : response.threshold,
       topScore: response.topScore == null ? '' : response.topScore,
-      timings: timings
+      timings: timings,
+      filterFallback: !!response.filterFallback,
+      mojoLinked: !!mojo.linked,
+      mojoVia: mojo.via || ''
     };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
@@ -1140,15 +1234,47 @@
       saveContext();
       S.active = +el.getAttribute('data-i');
       loadContext();
+      mojoSnapshot = {};
+      mojoLinkNote = '';
       save();
       render();
     }
-    else if (action === 'closing-ask' || action === 'signoff') {
-      var mode = action === 'signoff' ? 'signoff' : 'ask';
-      chat.closing = chat.closing === mode ? false : mode;
+    else if (action === 'closing-ask') {
+      // Cycle ask → signoff → off so the sign-off draft stays reachable after the closing question.
+      if (chat.closing === 'ask') chat.closing = 'signoff';
+      else if (chat.closing === 'signoff') chat.closing = false;
+      else chat.closing = 'ask';
       save();
       render();
       if (ui.transcript && ui.transcript.ok) runSuggest();
+    }
+    else if (action === 'linkmojo') {
+      readMojo().then(function (mojo) {
+        var key = lastMojoClientKey || (mojo && mojo.clientKey) || '';
+        if (!key) {
+          // Force a Contact/products read to capture clientKey.
+          chrome.tabs.query({ url: 'https://mojo.afrihost.com/*' }).then(function (tabs) {
+            return preferMojoTab(tabs).then(function (tab) {
+              if (!tab) return null;
+              return chrome.tabs.sendMessage(tab.id, { type: 'read-mojo', includeNotes: !!settings.includeMojoNotes, salt: ensureSessionSalt() });
+            });
+          }).then(function (result) {
+            var clientKey = (result && (result.clientKey || (result.identity && result.identity.clientKey))) || '';
+            if (!clientKey) {
+              toast('Open a Mojo client page first');
+              return;
+            }
+            bindMojoLink(clientKey, 'agent');
+            mojoSnapshot = Afrihelp.mergeMojoSnapshot(mojoSnapshot, result);
+            render();
+            toast('Mojo linked');
+          }).catch(function () { toast('Open a Mojo client page first'); });
+          return;
+        }
+        bindMojoLink(key, 'agent');
+        render();
+        toast('Mojo linked');
+      });
     }
     else if (action === 'copycheckin') {
       var quick = QUICK_MACROS.filter(function (item) { return item.id === id; })[0];
@@ -1168,10 +1294,12 @@
         : 0;
       setBotBaseline(outgoing);
     }
-    else if (action === 'wait') { chat.waitingSince = Date.now(); save(); render(); }
-    else if (action === 'stopwait') { chat.waitingSince = null; save(); render(); }
     else if (action === 'clear') {
       if (confirm('Clear this chat?')) {
+        var clearedId = activeChatId();
+        if (clearedId) delete mojoLinks[clearedId];
+        mojoSnapshot = {};
+        mojoLinkNote = '';
         S.chats[S.active] = freshChat(S.active);
         contexts[S.active] = emptyContext();
         loadContext();
@@ -1254,10 +1382,9 @@
       link.click();
       link.remove();
     } else if (action === 'reset') {
-      if (confirm('Reset playbook, macros, and chat slots to the starter content?')) {
-        var pack = Afrihelp.PACK;
+      if (confirm('Reset macros and chat slots to the starter content?')) {
         S = defaults();
-        Afrihelp.PACK = pack;
+        clearMojoState();
         contexts = [emptyContext(), emptyContext(), emptyContext(), emptyContext(), emptyContext()];
         loadContext();
         save();
@@ -1305,8 +1432,12 @@
       reader.onload = function () {
         try {
           var imported = JSON.parse(reader.result);
-          if (imported && imported.chats && imported.playbook && imported.macros && imported.qa) {
+          if (imported && imported.chats && imported.macros && imported.qa) {
             S = imported;
+            if (!S.macros) S.macros = clone(MC);
+            if (!S.qa) S.qa = clone(QA);
+            delete S.playbook;
+            S.chats = (S.chats || []).map(migrateChat);
             save();
             render();
             toast('Imported');
@@ -1356,28 +1487,47 @@
   });
 
   chrome.runtime.onMessage.addListener(function (message) {
-    if (!message || message.type !== 'chat-updated' || !S) return undefined;
-    applyTranscript(message.chat);
+    if (!message || !S) return undefined;
+    if (message.type === 'chat-updated') {
+      applyTranscript(message.chat);
+      return undefined;
+    }
+    if (message.type === 'mojo-updated') {
+      ingestMojoResult(message.mojo);
+      if (ui.view === 'chats') {
+        var status = document.getElementById('mojoLinkStatus');
+        if (status) {
+          var wrap = document.createElement('div');
+          wrap.innerHTML = mojoStatusHtml();
+          if (wrap.firstChild) status.replaceWith(wrap.firstChild);
+        }
+      }
+      return undefined;
+    }
     return undefined;
   });
 
+  window.addEventListener('pagehide', function () {
+    clearMojoState();
+  });
+
   async function boot() {
-    var response = await fetch(chrome.runtime.getURL('knowledge/pack.json'));
-    var pack = await response.json();
-    Afrihelp.PACK = pack.entries || [];
+    ensureSessionSalt();
     await chrome.storage.local.remove('geminiApiKey');
     var stored = await chrome.storage.local.get(['chatHelper', 'ollamaModel', 'afrihelpSettings']);
     var rawSettings = stored.afrihelpSettings || {};
     if (!rawSettings.model && stored.ollamaModel) rawSettings.model = stored.ollamaModel;
     settings = normaliseSettings(rawSettings);
-    if (stored.chatHelper && stored.chatHelper.chats && stored.chatHelper.playbook && stored.chatHelper.macros && stored.chatHelper.qa) {
+    if (stored.chatHelper && stored.chatHelper.chats && stored.chatHelper.macros && stored.chatHelper.qa) {
       S = stored.chatHelper;
+      delete S.playbook;
     } else {
       S = defaults();
     }
     S.chats = (S.chats || []).map(migrateChat);
     while (S.chats.length < 5) S.chats.push(freshChat(S.chats.length));
     S.qa = clone(QA);
+    if (!S.macros) S.macros = clone(MC);
     ['m17', 'm18'].forEach(function (macroId) {
       if (S.macros.some(function (macro) { return macro.id === macroId; })) return;
       var found = MC.filter(function (macro) { return macro.id === macroId; })[0];
