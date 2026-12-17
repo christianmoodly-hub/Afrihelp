@@ -78,6 +78,7 @@
     if (stage === 'greeting' || stage === 'id-received' || stage === 'no-id' || stage === 'closing' || stage === 'signoff') return 'template';
     if (stage === 'opening' && analysis.thirdParty) return 'template';
     if (stage === 'opening') return 'opening';
+    // takeover / verified / solving use the model with sources
     return 'model';
   }
 

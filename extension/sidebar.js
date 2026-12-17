@@ -1,7 +1,7 @@
 (function () {
   'use strict';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: false };
-  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: false };
+  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: false, simpleView: true, moreToolsOpen: false };
+  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: false, simpleView: true, moreToolsOpen: false };
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
   var GUESSES = [
@@ -62,7 +62,7 @@
   ];
   var STAGE_LABELS = {
     greeting: 'Greeting', opening: 'Opening', 'no-id': 'No ID', 'id-received': 'ID received',
-    verified: 'Verified', solving: 'Solving', closing: 'Closing', signoff: 'Sign off'
+    takeover: 'Takeover', verified: 'Verified', solving: 'Solving', closing: 'Closing', signoff: 'Sign off'
   };
   var S;
   var contexts = [];
@@ -137,7 +137,19 @@
     if (numThread !== '' && (!isFinite(numThread) || numThread <= 0)) numThread = '';
     if (numThread !== '' && numThread > 64) numThread = 64;
     var includeMojoNotes = raw.includeMojoNotes === true || raw.includeMojoNotes === 'true' || raw.includeMojoNotes === 1;
-    return { model: model, num_ctx: numCtx, temperature: temperature, keep_alive: keepAlive, num_predict: numPredict, num_thread: numThread, includeMojoNotes: includeMojoNotes };
+    var simpleView = raw.simpleView !== false && raw.simpleView !== 'false' && raw.simpleView !== 0;
+    var moreToolsOpen = raw.moreToolsOpen === true || raw.moreToolsOpen === 'true' || raw.moreToolsOpen === 1;
+    return {
+      model: model,
+      num_ctx: numCtx,
+      temperature: temperature,
+      keep_alive: keepAlive,
+      num_predict: numPredict,
+      num_thread: numThread,
+      includeMojoNotes: includeMojoNotes,
+      simpleView: simpleView,
+      moreToolsOpen: moreToolsOpen
+    };
   }
 
   function readSettingsForm() {
@@ -148,6 +160,7 @@
     var predictField = document.getElementById('ollamaPredict');
     var threadField = document.getElementById('ollamaThread');
     var notesField = document.getElementById('includeMojoNotes');
+    var simpleField = document.getElementById('simpleView');
     return normaliseSettings({
       model: modelField ? modelField.value : settings.model,
       num_ctx: ctxField ? ctxField.value : settings.num_ctx,
@@ -155,7 +168,9 @@
       keep_alive: keepField ? keepField.value : settings.keep_alive,
       num_predict: predictField ? predictField.value : settings.num_predict,
       num_thread: threadField ? threadField.value : settings.num_thread,
-      includeMojoNotes: notesField ? !!notesField.checked : !!settings.includeMojoNotes
+      includeMojoNotes: notesField ? !!notesField.checked : !!settings.includeMojoNotes,
+      simpleView: simpleField ? !!simpleField.checked : settings.simpleView !== false,
+      moreToolsOpen: settings.moreToolsOpen
     });
   }
 
@@ -393,9 +408,63 @@
       }).join('');
   }
 
+  function simpleSourcesHtml() {
+    var sources = (ui.debug && ui.debug.sources) || ui.previewSources || [];
+    if (!sources.length && ui.help && ui.help.length) {
+      sources = ui.help.map(function (article) { return { title: article.title, url: article.url }; });
+    }
+    if (!sources.length) {
+      if (ui.lowConfidence) return '<p class="src"><span class="badge warn">Low-confidence source</span></p>';
+      return '';
+    }
+    var lines = sources.map(function (source) {
+      return '<p class="src">' + esc(source.title || 'Untitled') + '</p>';
+    }).join('');
+    if (ui.lowConfidence) lines = '<p class="src"><span class="badge warn">Low-confidence source</span></p>' + lines;
+    return lines;
+  }
+
+  function statusLineInner() {
+    var chat = ui.transcript;
+    var bits = [];
+    if (!chat) bits.push('No chat read yet');
+    else if (!chat.ok) bits.push(chat.reason || 'Could not read the chat');
+    else {
+      var count = (chat.messages || []).length;
+      bits.push('Chat read · ' + count + ' message' + (count === 1 ? '' : 's'));
+      if (chat.botBaseline > 0) bits.push('AI intake ' + chat.botBaseline);
+      if (chat.screening && chat.screening.chip) bits.push('AI screening: ' + Afrihelp.redact(chat.screening.chip));
+    }
+    var decision = decisionFor(S.chats[S.active]);
+    bits.push(stageLabel(decision.stage));
+    if (ui.mojoSummary) bits.push(ui.mojoSummary);
+    return '<p class="muted" id="statusLine">' + esc(bits.join(' · ')) + '</p>';
+  }
+
   function suggestionInner() {
     var streaming = ui.suggesting && ui.drafts.length;
+    var simple = settings.simpleView !== false;
     var parts = [];
+    if (simple) {
+      if (ui.suggesting && ui.writingSince) parts.push('<p class="muted" id="writingClock">Writing the draft… ' + writingSeconds() + ' s</p>');
+      if (ui.suggesting && !streaming) {
+        if (!ui.writingSince) parts.push('<p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p>');
+        return '<div class="card"><h2>Suggested reply</h2>' + parts.join('') +
+          '<div class="row"><button class="btn primary" data-act="suggest">Reply again</button></div></div>';
+      }
+      if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
+      ui.drafts.forEach(function (draft, index) {
+        parts.push('<div class="draft"><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
+          '<div class="row"><button class="btn primary" data-act="copydraft" data-i="' + index + '">Copy</button>' +
+          '<button class="btn" data-act="suggest">Reply again</button></div></div>');
+      });
+      parts.push(simpleSourcesHtml());
+      if (!parts.length) {
+        return '<div class="card"><h2>Suggested reply</h2><p class="muted">Open a chat. A new client message drafts a reply here.</p>' +
+          '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button></div></div>';
+      }
+      return '<div class="card"><h2>Suggested reply</h2>' + parts.join('') + '</div>';
+    }
     var preview = sourcePreviewHtml();
     if (preview) parts.push(preview);
     if (ui.suggesting && ui.writingSince) parts.push('<p class="muted" id="writingClock">Writing the draft… ' + writingSeconds() + ' s</p>');
@@ -506,6 +575,26 @@
     return Afrihelp.redact(lines.join('\n'));
   }
 
+  function moreToolsInner(chat, stageText, slots, checks) {
+    return '<div class="slots">' + slots + '</div>' +
+      '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
+      '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
+      '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
+      '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
+      '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
+      '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
+      '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
+      '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
+      '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
+      '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
+      '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
+      '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
+      scorecardHtml(chat) +
+      '<div class="card"><div class="row"><button class="btn" data-act="view" data-v="playbook">Playbook</button><button class="btn" data-act="view" data-v="macros">Macros</button>' +
+      (ui.debug ? '<button class="btn small" data-act="copydebug">Copy debug report</button>' : '') +
+      '</div>' + (ui.debug ? debugHtml(ui.debug) : '') + '</div>';
+  }
+
   function renderChats() {
     var chat = S.chats[S.active];
     var decision = decisionFor(chat);
@@ -516,21 +605,32 @@
     var checks = QUICK_MACROS.map(function (macro) {
       return '<button class="btn small" data-act="copycheckin" data-id="' + macro.id + '">' + esc(macro.label) + '</button>';
     }).join('');
-    $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
-      '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
-      '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
-      '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
-      '<div id="drafts">' + suggestionInner() + '</div>' +
-      '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
-      '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
-      '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
-      '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
-      '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
-      '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
-      '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
-      '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
-      '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
-      scorecardHtml(chat);
+    if (settings.simpleView !== false) {
+      $('#app').innerHTML =
+        '<div class="card">' + statusLineInner() +
+        '<div class="row"><button class="btn" data-act="readchat">Read chat</button></div></div>' +
+        '<div id="drafts">' + suggestionInner() + '</div>' +
+        '<details class="card" id="moreTools"' + (settings.moreToolsOpen ? ' open' : '') + '>' +
+        '<summary>More tools</summary>' +
+        moreToolsInner(chat, stageText, slots, checks) +
+        '</details>';
+    } else {
+      $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
+        '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
+        '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
+        '<div class="row"><button class="btn" data-act="readchat">Read chat</button><button class="btn primary" data-act="suggest">Reply again</button><button class="btn danger small" data-act="clear">Clear this chat</button></div></div>' +
+        '<div id="drafts">' + suggestionInner() + '</div>' +
+        '<div class="card"><p class="stage-line">Stage: <b>' + esc(stageText) + '</b></p>' +
+        '<div class="row"><input type="text" class="wide" data-f="label" value="' + esc(chat.label) + '" placeholder="Label (for example fibre)"><select data-f="product">' + opts(PRODUCTS, chat.product, 'Product…') + '</select></div>' +
+        '<div class="row"><label><input type="checkbox" data-f="verified"' + (chat.verified ? ' checked' : '') + '> Account verified</label>' +
+        '<button class="btn' + (chat.closing === 'ask' ? ' primary' : '') + '" data-act="closing-ask">Ask if anything else</button>' +
+        '<button class="btn' + (chat.closing === 'signoff' ? ' primary' : '') + '" data-act="signoff">Sign off</button></div>' +
+        '<div class="row"><button class="btn" data-act="wait">Client replied – start timer</button><button class="btn" data-act="stopwait">I replied – stop</button><span class="t big" data-timer="' + S.active + '"></span></div>' +
+        '<div class="row" id="checkins"' + (checkinVisible(chat) ? '' : ' hidden') + '><span class="muted">Check-in</span>' + checks + '</div>' +
+        '<label class="lbl">Status notes</label><textarea data-f="status" placeholder="Facts you already handled. No personal details.">' + esc(chat.status || '') + '</textarea>' +
+        '<label class="lbl">Next-reply instruction (optional)</label><textarea data-f="instruction" placeholder="Optional. What this one reply should do.">' + esc(chat.instruction || '') + '</textarea></div>' +
+        scorecardHtml(chat);
+    }
     updateTimers();
   }
 
@@ -614,10 +714,11 @@
       '<div class="row"><label>Reply length <input type="number" min="16" max="2048" id="ollamaPredict" value="' + settings.num_predict + '" style="width:80px"></label>' +
       '<label>Threads <input type="number" min="1" max="64" id="ollamaThread" value="' + esc(settings.num_thread) + '" style="width:70px" placeholder="auto"></label></div>' +
       '<label class="lbl"><input type="checkbox" id="includeMojoNotes"' + (settings.includeMojoNotes ? ' checked' : '') + '> Include last 3 Mojo notes</label>' +
+      '<label class="lbl"><input type="checkbox" id="simpleView"' + (settings.simpleView !== false ? ' checked' : '') + '> Simple view</label>' +
       '<div class="row"><button class="btn primary" data-act="savesettings">Save settings</button><button class="btn" data-act="checkollama">Connection check</button></div>' +
       '<div id="ollamaStatus">' + connectionHtml() + '</div>' +
       '<p class="muted">Context size, temperature, keep-alive, and reply length are sent with every model reply. Leave Threads blank to use Ollama’s own default. Leave Ollama running. Mojo notes stay off unless you tick the box above.</p></div>' +
-      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. The Afrihost WhatsApp dashboard is recognised, but its reader is not configured yet.</p></div>' +
+      '<div class="card"><h2>Open it beside WhatsApp</h2><p>In Chrome or Edge, open the extensions page, turn on Developer mode, then Load unpacked and choose this extension folder. Open web.whatsapp.com or the Afrihost WhatsApp dashboard and click the Chat Helper icon, or press Ctrl+Shift+H.</p><p class="muted">If the shortcut does nothing, assign it on the extensions shortcuts page. Chrome does not allow Ctrl+Alt as a default shortcut. If Connection check is red with a 403, set the user environment variable OLLAMA_ORIGINS=chrome-extension://* and restart Ollama. Simple view keeps Copy and Reply again up front; open More tools for the scorecard and notes.</p></div>' +
       '<div class="card"><h2>Timer warning</h2><div class="row"><label>Warn when a client has waited more than <input type="number" min="1" max="60" data-f="warnMin" value="' + S.warnMin + '" style="width:70px"> minutes</label></div></div>' +
       '<div class="card"><h2>Backup</h2><p class="muted">Playbook, macros, and chat slots are saved in this extension. The WhatsApp transcript is not included in a backup.</p><div class="row"><button class="btn primary" data-act="export">Export backup (.json)</button><input type="file" id="imp" accept=".json"><button class="btn danger" data-act="reset">Reset to defaults</button></div></div>' +
       '<div class="card"><h2>Rules for this tool</h2><ul><li>Each of the five slots keeps its own chat and reply until you clear that slot.</li><li>You copy the reply and send it yourself.</li><li>Status notes are facts already done. The stage decides whether the reply asks for an ID.</li><li>Mojo is read-only. Open All Products or Account, then press Reply. Account numbers, UIDs, and Contact details are never copied into the draft.</li></ul></div>';
@@ -816,6 +917,12 @@
     var target = document.getElementById('drafts');
     if (target) target.innerHTML = suggestionInner();
     else render();
+    var line = document.getElementById('statusLine');
+    if (line) {
+      var wrap = document.createElement('div');
+      wrap.innerHTML = statusLineInner();
+      if (wrap.firstChild) line.replaceWith(wrap.firstChild);
+    }
   }
 
   async function preferMojoTab(tabs) {
@@ -1143,6 +1250,13 @@
       });
     }
   });
+
+  document.addEventListener('toggle', function (event) {
+    if (event.target && event.target.id === 'moreTools') {
+      settings.moreToolsOpen = !!event.target.open;
+      persistSettings();
+    }
+  }, true);
 
   document.addEventListener('change', function (event) {
     var target = event.target;

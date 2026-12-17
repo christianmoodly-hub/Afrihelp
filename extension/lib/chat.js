@@ -144,6 +144,67 @@
     return trimToBudget(problems.concat(tail), pinned);
   }
 
+  function clipDigest(value, max) {
+    var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    if (root.Afrihelp.redact) text = root.Afrihelp.redact(text);
+    if (max && text.length > max) text = text.slice(0, max);
+    return text;
+  }
+
+  function whoLabel(message) {
+    if (!message) return 'Client';
+    if (message.from === 'you') return 'Agent';
+    if (message.from === 'bot') return 'Afrihost AI';
+    return 'Client';
+  }
+
+  function digest(messages, screening) {
+    var list = (messages || []).filter(function (message) {
+      return message && message.text && !message.system && !message.keepalive;
+    });
+    var lines = [];
+    var problem = '';
+    if (screening && screening.summary) problem = clipDigest(screening.summary, 200);
+    if (!problem) {
+      for (var i = 0; i < list.length; i++) {
+        if (isProblemMessage(list[i])) {
+          problem = clipDigest(list[i].text, 200);
+          break;
+        }
+      }
+    }
+    lines.push('Problem: ' + (problem || '(none)'));
+
+    var told = [];
+    for (var t = list.length - 1; t >= 0 && told.length < 3; t--) {
+      if (list[t].from === 'bot' || list[t].from === 'you') {
+        told.unshift(whoLabel(list[t]) + ': ' + clipDigest(list[t].text, 150));
+      }
+    }
+    lines.push('Already told to the client:');
+    if (told.length) told.forEach(function (line) { lines.push(line); });
+    else lines.push('(none)');
+
+    var latestClient = [];
+    for (var c = list.length - 1; c >= 0 && latestClient.length < 3; c--) {
+      if (list[c].from === 'client') {
+        latestClient.unshift('Client: ' + clipDigest(list[c].text, 150));
+      }
+    }
+    lines.push('Latest from the client:');
+    if (latestClient.length) latestClient.forEach(function (line) { lines.push(line); });
+    else lines.push('(none)');
+
+    lines.push('Recent messages:');
+    list.slice(-6).forEach(function (message) {
+      lines.push(whoLabel(message) + ': ' + clipDigest(message.text, 150));
+    });
+
+    var text = lines.join('\n');
+    if (text.length > 1400) text = text.slice(0, 1400);
+    return { text: text, problem: problem, length: text.length };
+  }
+
   root.Afrihelp.TAIL_COUNT = TAIL_COUNT;
   root.Afrihelp.CHAR_BUDGET = CHAR_BUDGET;
   root.Afrihelp.isSystemText = isSystemText;
@@ -157,4 +218,5 @@
   root.Afrihelp.annotateMessage = annotateMessage;
   root.Afrihelp.dedupeMessages = dedupeMessages;
   root.Afrihelp.selectMessages = selectMessages;
+  root.Afrihelp.digest = digest;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

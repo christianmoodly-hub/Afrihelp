@@ -42,11 +42,11 @@
     var helpError = '';
     var query = '';
     var crm = '';
-    if (stage === 'verified' || stage === 'solving') {
+    if (stage === 'verified' || stage === 'solving' || stage === 'takeover') {
       crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
       query = Afrihelp.buildQuery({
-        messages: analysis.promptMessages,
+        messages: analysis.messages || analysis.promptMessages || [],
         status: status,
         product: message.product || ''
       });
