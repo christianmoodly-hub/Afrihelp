@@ -694,20 +694,55 @@
       }).join('') || '<p class="muted">No macros here yet.</p>') + '</div>';
   }
 
+  function modelPickerHtml() {
+    var report = ui.connection;
+    var localModels = (report && (report.localModels || report.models)) || [];
+    var cloudModels = (report && report.cloudModels) || [];
+    if (!localModels.length && !cloudModels.length) {
+      return '<p class="muted">Run Connection check to list local models installed on this PC.</p>';
+    }
+    var options = '<option value="">— pick a local model —</option>';
+    localModels.forEach(function (name) {
+      var selected = name === settings.model || name === settings.model + ':latest' ? ' selected' : '';
+      options += '<option value="' + esc(name) + '"' + selected + '>' + esc(name) + '</option>';
+    });
+    if (cloudModels.length) {
+      options += '<optgroup label="Cloud (blocked)">';
+      cloudModels.forEach(function (name) {
+        options += '<option value="" disabled>' + esc(name) + ' — runs in the cloud</option>';
+      });
+      options += '</optgroup>';
+    }
+    return '<label class="lbl">Installed local models</label><select class="wide" id="ollamaModelPick">' + options + '</select>';
+  }
+
   function connectionHtml() {
     var report = ui.connection;
     if (!report) return '';
     if (report.pending) return '<p class="muted">' + esc(report.message) + '</p>';
     if (!report.ok) return '<div class="status-bad">' + esc(report.message) + '</div>';
-    var modelLine = report.modelFound
-      ? '<p>Selected model <b>' + esc(report.selected) + '</b> is installed.</p>'
-      : '<p class="warnline">Selected model <b>' + esc(report.selected) + '</b> is not installed. Run ollama pull ' + esc(report.selected) + '.</p>';
-    return '<div class="status-ok"><b>Ollama is running.</b><p>Installed models: ' + esc(report.models.length ? report.models.join(', ') : '(none listed)') + '</p>' + modelLine + '</div>';
+    var kind = report.selectedKind || (report.modelFound ? 'local' : 'not-installed');
+    var modelLine;
+    if (kind === 'local') {
+      modelLine = '<p>Selected model <b>' + esc(report.selected) + '</b> is local.</p>';
+    } else if (kind === 'cloud') {
+      modelLine = '<p class="warnline">Selected model <b>' + esc(report.selected) + '</b> is cloud (blocked).</p><p>' + esc(Afrihelp.CLOUD_REFUSAL) + '</p>';
+    } else {
+      modelLine = '<p class="warnline">Selected model <b>' + esc(report.selected) + '</b> is not installed. Run ollama pull ' + esc(report.selected) + '.</p>';
+    }
+    var localList = report.localModels || report.models || [];
+    var cloudList = report.cloudModels || [];
+    var lists = '<p>Local models: ' + esc(localList.length ? localList.join(', ') : '(none listed)') + '</p>';
+    if (cloudList.length) lists += '<p class="muted">Cloud models (blocked): ' + esc(cloudList.join(', ')) + '</p>';
+    var wrap = kind === 'cloud' ? 'status-bad' : 'status-ok';
+    return '<div class="' + wrap + '"><b>Ollama is running.</b>' + lists + modelLine + '</div>';
   }
 
   function renderData() {
     $('#app').innerHTML = '<div class="card"><h2>Llama on this PC</h2><p>Replies are written by Ollama at 127.0.0.1. The chat is not sent to a cloud model. A short search phrase still goes to the Afrihost Help Centre so the matching article can be used.</p>' +
+      modelPickerHtml() +
       '<label class="lbl">Model name</label><input type="text" class="wide" id="ollamaModel" value="' + esc(settings.model) + '" placeholder="llama3.2">' +
+      '<p class="muted">Pick a local model above, or type a name that is not installed yet. Cloud models are refused.</p>' +
       '<div class="row"><label>Context size <input type="number" min="512" max="32768" id="ollamaCtx" value="' + settings.num_ctx + '" style="width:90px"></label>' +
       '<label>Temperature <input type="number" min="0" max="2" step="0.1" id="ollamaTemp" value="' + settings.temperature + '" style="width:80px"></label>' +
       '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
@@ -1229,7 +1264,13 @@
         render();
       }
     } else if (action === 'savesettings') {
-      settings = readSettingsForm();
+      var nextSettings = readSettingsForm();
+      if (!Afrihelp.isLocalModel(nextSettings.model)) {
+        toast(Afrihelp.CLOUD_REFUSAL);
+        renderData();
+        return;
+      }
+      settings = nextSettings;
       persistSettings();
       toast('Settings saved');
       renderData();
@@ -1241,12 +1282,10 @@
       if (statusNode) statusNode.innerHTML = connectionHtml();
       Afrihelp.checkOllama(settings).then(function (report) {
         ui.connection = report;
-        var node = document.getElementById('ollamaStatus');
-        if (node) node.innerHTML = connectionHtml();
+        renderData();
       }).catch(function (error) {
         ui.connection = { ok: false, message: error && error.message ? error.message : 'Connection check failed.' };
-        var node = document.getElementById('ollamaStatus');
-        if (node) node.innerHTML = connectionHtml();
+        renderData();
       });
     }
   });
@@ -1290,6 +1329,11 @@
     else if (field === 'cancel') { chat.cancel = target.checked; save(); render(); }
     else if (field === 'pbf') { ui.pf = target.value; renderPbList(); }
     else if (field === 'mf') { ui.mf = target.value; renderMacros(); }
+    else if (target.id === 'ollamaModelPick' && target.value) {
+      var modelField = document.getElementById('ollamaModel');
+      if (modelField) modelField.value = target.value;
+      settings = readSettingsForm();
+    }
   });
 
   document.addEventListener('input', function (event) {
