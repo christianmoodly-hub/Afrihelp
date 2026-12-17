@@ -34,12 +34,17 @@
     if (/\bcancell?ation\s+credit\b/i.test(text)) return false;
     if (/\bcancell?ed\s+order\b/i.test(text)) return false;
     if (/\bwas\s+cancell?ed\b/i.test(text)) return false;
-    if (/\bcancell?(?:ed|ation)?\b[^.?\n]{0,40}\border\b[^.?\n]{0,40}\bmistake\b/i.test(text)) return false;
+    if (/\bcancell?(?:ed|ation|ing)?\b[^.?\n]{0,40}\border\b[^.?\n]{0,40}\bmistake\b/i.test(text)) return false;
     if (/\bcancel\s+the\s+order\b/i.test(text) && /\bmistake\b/i.test(text)) return false;
-    if (/\b(want|wish|need|would like|going|thinking of)\s+to\s+cancel\b/i.test(text)) return true;
-    if (/\bplease\s+cancel\b/i.test(text)) return true;
-    if (/\bcancel\s+my\s+(account|service|line|package|contract|subscription|fibre|lte|airmobile|voip|hosting|product)\b/i.test(text)) return true;
-    if (/\bcancell?ation\s+of\s+my\b/i.test(text)) return true;
+
+    var intentVerb = /\b(want|wish|need|would like|going|plan(?:ning)?|thinking of|decided|please|can you)\b/i.test(text);
+    var cancelWord = /\bcancell?(?:ing|ed)?\b/i.test(text);
+    var serviceObject = /\b(?:my\s+)?(?:account|line|service|package|contract|subscription|fibre|lte|airmobile|voip|hosting|product)\b|\bthe\s+(?:line|service|account)\b/i.test(text);
+    if (intentVerb && cancelWord && serviceObject) return true;
+    if (/\b(want|wish|need|would like|going|plan(?:ning)?|thinking of|decided)\s+(?:to\s+)?cancell?(?:ing|ed)?\b/i.test(text) && serviceObject) return true;
+    if (/\b(please|can you)\s+cancell?(?:ing|ed)?\b/i.test(text) && serviceObject) return true;
+    if (/\bcancell?(?:ing|ed)?\s+my\s+(account|service|line|package|contract|subscription|fibre|lte|airmobile|voip|hosting|product)\b/i.test(text) && intentVerb) return true;
+    if (/\bcancell?ation\s+of\s+my\b/i.test(text) && intentVerb) return true;
     return false;
   }
 

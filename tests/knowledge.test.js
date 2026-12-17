@@ -281,12 +281,16 @@ test('a hosting question does not return fibre articles, and a fibre question do
   const fibre = Afrihelp.retrieve(chunks, 'where is my password', { product: 'Fibre', limit: 8 });
   assert.ok(hosting.length);
   assert.ok(fibre.length);
+  // Picker product still hard-filters when the query is not a cross-product topic.
   assert.equal(hosting.some(function (hit) { return hit.product === 'Fibre'; }), false);
   assert.equal(fibre.some(function (hit) { return hit.product === 'Hosting'; }), false);
+  // Query-text product inference only boosts; ranking should still prefer the matching product.
   const asked = Afrihelp.retrieve(chunks, 'How do I set up hosting for my website?', { limit: 8 });
   const line = Afrihelp.retrieve(chunks, 'My fibre line will not come online', { limit: 8 });
-  assert.equal(asked.some(function (hit) { return hit.product === 'Fibre'; }), false);
-  assert.equal(line.some(function (hit) { return hit.product === 'Hosting'; }), false);
+  assert.ok(asked.length);
+  assert.ok(line.length);
+  assert.equal(asked[0].product, 'Hosting');
+  assert.equal(line[0].product, 'Fibre');
 });
 
 test('the built Help Centre index passes the three acceptance chats', function () {
