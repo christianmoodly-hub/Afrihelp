@@ -235,13 +235,27 @@ test('new_question and not_fixed stay in solving', async function () {
   assert.match(stuck.prompt, /did not work|smaller next step|Do not repeat the same steps/i);
 });
 
-test('repeat guard fires on a matching draft and not on a different draft', function () {
+test('repeat guard uses 4-grams: short follow-ups are not repeats, copied steps are', function () {
+  const steps = 'Please open ClientZone, select your Fibre package, open Usage, then check the data graph for today and tell me the result.';
   const messages = [
     { from: 'client', text: 'How do I check usage?' },
-    { from: 'you', text: dataUsageSteps }
+    { from: 'you', text: steps }
   ];
-  assert.equal(Afrihelp.isRepeatDraft(dataUsageSteps, messages), true);
-  assert.equal(Afrihelp.isRepeatDraft('Please tell me which month you want to check.', messages), false);
+  assert.equal(Afrihelp.REPEAT_NGRAM_THRESHOLD, 0.5);
+  assert.equal(Afrihelp.isRepeatDraft(
+    'Please log into ClientZone and tell me what you see on the Connectivity tab.',
+    messages
+  ), false);
+  assert.equal(Afrihelp.isRepeatDraft(
+    'Please tell me what you see after you click on the Connectivity tab.',
+    messages
+  ), false);
+  assert.equal(Afrihelp.isRepeatDraft(steps, messages), true);
+  assert.equal(Afrihelp.isRepeatDraft(
+    steps.replace('Fibre', 'DSL'),
+    messages
+  ), true);
+  assert.equal(Afrihelp.isRepeatDraft('Short ask only.', messages), false);
 });
 
 test('thank-you replay does not repeat the data-usage steps', async function () {
@@ -307,6 +321,66 @@ test('repeat guard regenerates then falls back without logging text', async func
   assert.equal(result.repeatGuard, 'triggered');
   assert.doesNotMatch(result.draft, /ClientZone|data graph/i);
   assert.equal(Object.prototype.hasOwnProperty.call(result, 'repeatText'), false);
+});
+
+test('not_fixed repeat fallback is clarifying, never anything-else', async function () {
+  const longSteps = 'Please open ClientZone, select your Fibre package, open Usage, then check the data graph for today and reply with what you see.';
+  const api = loadAfrihelp([
+    'extension/lib/redact.js',
+    'extension/lib/chat.js',
+    'extension/lib/prompt.js',
+    'extension/lib/retrieve.js',
+    'extension/lib/templates.js',
+    'extension/lib/ollama.js',
+    'extension/lib/intent.js'
+  ]);
+  const queue = [
+    { text: '{"intent":"not_fixed"}', timings: {} },
+    { text: longSteps, timings: {} },
+    { text: longSteps, timings: {} }
+  ];
+  api.callOllama = async function () {
+    const next = queue.shift();
+    if (!next) throw new Error('unexpected call');
+    return next;
+  };
+  api.retrieve = function () {
+    return [{ title: 'Usage', url: 'https://help.afrihost.com/example', score: 12, text: longSteps }];
+  };
+  api.prepareKnowledge = function () { return { chunks: [] }; };
+  api.isConfident = function () { return true; };
+  api.stepsForReply = function () { return []; };
+  const suggestApi = loadSuggest(api, async function () {
+    return { ok: true, json: async function () { return { chunks: [], fetchedAt: '2026-01-01' }; } };
+  });
+  const messages = [
+    { from: 'client', text: 'How do I check my data usage on fibre?' },
+    { from: 'you', text: longSteps },
+    { from: 'client', text: 'That did not work' }
+  ];
+  const result = await suggestApi.suggest({
+    messages: messages,
+    verified: true,
+    model: 'llama3.2',
+    product: 'Fibre'
+  });
+  assert.equal(result.replyIntent, 'not_fixed');
+  assert.equal(result.repeatGuard, 'triggered');
+  assert.doesNotMatch(result.draft, /anything else/i);
+  assert.match(result.draft, /step that (failed|did not work)|which step failed/i);
+  assert.equal(result.draft, api.clarifyingQuestion(messages));
+});
+
+test('clarifying question picks a stable variant from the chat', function () {
+  const messages = [
+    { from: 'client', text: 'Fibre is down' },
+    { from: 'you', text: 'Please reboot the ONT' },
+    { from: 'client', text: 'Still down' }
+  ];
+  const first = Afrihelp.clarifyingQuestion(messages);
+  const second = Afrihelp.clarifyingQuestion(messages);
+  assert.equal(first, second);
+  assert.match(first, /step/i);
 });
 
 test('product package filter rewrites a mismatched connectivity product', function () {
