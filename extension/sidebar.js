@@ -380,14 +380,20 @@
   function scorecardItemList(chat) {
     var meta = Afrihelp.SCORECARD_ITEMS || {};
     var ids = Afrihelp.SCORECARD_ALL_IDS || Object.keys(meta);
+    var retentionNa = false;
+    if (ui.assessResult && ui.assessResult.items) {
+      ui.assessResult.items.forEach(function (item) {
+        if (item.id === 'retention' && item.verdict === 'na') retentionNa = true;
+      });
+    }
     return ids.map(function (id) {
       var item = meta[id] || { group: 'opening', label: id, judge: 'model' };
-      if (id === 'retention' && chat && !chat.cancel) {
+      if (id === 'retention' && ((chat && !chat.cancel) || retentionNa)) {
         return { id: id, stage: item.group, text: item.label, judge: item.judge, cancelOnly: true };
       }
       return { id: id, stage: item.group, text: item.label, judge: item.judge };
     }).filter(function (item) {
-      if (item.cancelOnly && !(chat && chat.cancel)) return false;
+      if (item.cancelOnly && (!(chat && chat.cancel) || retentionNa)) return false;
       return true;
     });
   }
@@ -478,10 +484,12 @@
     if (!ui.assessResult) return '';
     var summary = ui.assessResult.summary || Afrihelp.summarizeScorecard(ui.assessResult.items || []);
     var line = ui.assessResult.summaryLine || Afrihelp.simpleSummaryLine(summary);
+    var seen = ui.assessResult.seenLine || '';
     var advice = (summary.missing || []).map(function (item) {
       return '<li>' + esc(item.label) + ': ' + esc(item.advice || Afrihelp.SCORECARD_ADVICE[item.id] || '') + '</li>';
     }).join('');
     return '<div class="card" id="assessBox"><h2>Scorecard</h2><p>' + esc(line) + '</p>' +
+      (seen ? '<p class="muted">' + esc(seen) + '</p>' : '') +
       (advice ? '<ul class="muted">' + advice + '</ul>' : '') + '</div>';
   }
 
@@ -1053,14 +1061,19 @@
     }
     if (chat && chat.ok && chat.title) contexts[slot].chatTitle = chat.title;
     var previousChatId = contexts[slot].chatId || '';
-    if (chat && chat.ok && chat.chatId) {
-      var nextChatId = String(chat.chatId);
-      if (previousChatId && previousChatId !== nextChatId) {
-        delete mojoLinks[previousChatId];
-        mojoSnapshot = {};
-        mojoLinkNote = '';
+    if (chat && chat.ok) {
+      if (!chat.chatId) {
+        chat.chatId = Afrihelp.fallbackChatLinkId('', chat.messages || []) || chat.chatId;
       }
-      contexts[slot].chatId = nextChatId;
+      if (chat.chatId) {
+        var nextChatId = String(chat.chatId);
+        if (previousChatId && previousChatId !== nextChatId) {
+          delete mojoLinks[previousChatId];
+          mojoSnapshot = {};
+          mojoLinkNote = '';
+        }
+        contexts[slot].chatId = nextChatId;
+      }
     }
     ui.transcript = chat;
     var current = S.chats[slot];
@@ -1164,12 +1177,50 @@
     })[0];
   }
 
-  function bindMojoLink(clientKey, via) {
-    var chatId = activeChatId();
-    if (!chatId || !clientKey) return null;
-    mojoLinks[chatId] = { clientKey: clientKey, via: via || 'agent', at: Date.now() };
+  function ensureChatLinkId(tabId) {
+    var existing = activeChatId();
+    if (existing) return existing;
+    var resolved = Afrihelp.resolveChatLinkId(
+      ui.transcript,
+      contexts[S.active] && contexts[S.active].chatId,
+      tabId
+    );
+    if (!resolved) return '';
+    if (ui.transcript && ui.transcript.ok) ui.transcript.chatId = resolved;
+    ensureContexts();
+    contexts[S.active].chatId = resolved;
+    return resolved;
+  }
+
+  function refreshMojoProfileAfterLink(link) {
+    if (!ui.assessResult || !ui.assessResult.baseItems) return;
+    var graded = Afrihelp.assessMojoProfile({
+      mojoLink: link,
+      mojoLinkStatus: link ? 'matched' : ''
+    });
+    ui.assessResult.baseItems = ui.assessResult.baseItems.map(function (item) {
+      if (item.id !== 'mojo_profile') return item;
+      return {
+        id: 'mojo_profile',
+        verdict: graded.verdict,
+        evidence: graded.evidence || '',
+        reason: graded.reason || '',
+        note: graded.note || '',
+        snippet: ''
+      };
+    });
+    var chat = S.chats[S.active];
+    ui.assessResult.items = Afrihelp.applyOverrides(ui.assessResult.baseItems, (chat && chat.assessOverrides) || {});
+    ui.assessResult.summary = Afrihelp.summarizeScorecard(ui.assessResult.items);
+    ui.assessResult.summaryLine = Afrihelp.simpleSummaryLine(ui.assessResult.summary);
+  }
+
+  function bindMojoLink(clientKey, via, tabId) {
+    var chatId = ensureChatLinkId(tabId);
+    var result = Afrihelp.bindChatMojoLink(mojoLinks, chatId, clientKey, via || 'agent');
+    if (!result.ok) return result;
     mojoLinkNote = '';
-    return mojoLinks[chatId];
+    return result;
   }
 
   function ingestMojoResult(result) {
@@ -1182,7 +1233,8 @@
     if (result.identity && chatId && ui.transcript && ui.transcript.identity) {
       var match = Afrihelp.matchIdentities(ui.transcript.identity, result.identity);
       if (match.status === 'matched') {
-        link = bindMojoLink(clientKey || result.identity.clientKey, match.via);
+        var auto = bindMojoLink(clientKey || result.identity.clientKey, match.via);
+        link = auto && auto.ok ? auto.link : null;
       } else if (match.status === 'mismatch') {
         mojoLinkNote = 'Phone does not match. Link by ID/email or press Use this Mojo page for this chat.';
       }
@@ -1547,29 +1599,39 @@
     else if (action === 'linkmojo') {
       readMojo().then(function (mojo) {
         var key = lastMojoClientKey || (mojo && mojo.clientKey) || '';
+        function finishLink(clientKey, result, tabId) {
+          var bound = bindMojoLink(clientKey, 'agent', tabId);
+          if (!bound || !bound.ok) {
+            toast((bound && bound.message) || 'Could not link: no chat id for this page. Open the chat in the Afrihost dashboard.');
+            return;
+          }
+          if (result) mojoSnapshot = Afrihelp.mergeMojoSnapshot(mojoSnapshot, result);
+          refreshMojoProfileAfterLink(bound.link);
+          render();
+          toast('Mojo linked');
+        }
         if (!key) {
-          // Force a Contact/products read to capture clientKey.
           chrome.tabs.query({ url: 'https://mojo.afrihost.com/*' }).then(function (tabs) {
             return preferMojoTab(tabs).then(function (tab) {
               if (!tab) return null;
-              return chrome.tabs.sendMessage(tab.id, { type: 'read-mojo', includeNotes: !!settings.includeMojoNotes, salt: ensureSessionSalt() });
+              return chrome.tabs.sendMessage(tab.id, { type: 'read-mojo', includeNotes: !!settings.includeMojoNotes, salt: ensureSessionSalt() })
+                .then(function (result) { return { result: result, tabId: tab.id }; });
             });
-          }).then(function (result) {
+          }).then(function (payload) {
+            var result = payload && payload.result;
             var clientKey = (result && (result.clientKey || (result.identity && result.identity.clientKey))) || '';
             if (!clientKey) {
               toast('Open a Mojo client page first');
               return;
             }
-            bindMojoLink(clientKey, 'agent');
-            mojoSnapshot = Afrihelp.mergeMojoSnapshot(mojoSnapshot, result);
-            render();
-            toast('Mojo linked');
+            finishLink(clientKey, result, payload && payload.tabId);
           }).catch(function () { toast('Open a Mojo client page first'); });
           return;
         }
-        bindMojoLink(key, 'agent');
-        render();
-        toast('Mojo linked');
+        chrome.tabs.query({ url: ['https://web.whatsapp.com/*', 'https://whatsapp.afrihost.com/*'] }).then(function (tabs) {
+          var tab = tabs.filter(function (item) { return item.active; })[0] || tabs[0];
+          finishLink(key, null, tab && tab.id);
+        }).catch(function () { finishLink(key, null, ''); });
       });
     }
     else if (action === 'copycheckin') {

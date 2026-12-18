@@ -1,0 +1,19 @@
+{
+  "id": "15-real-goodbye",
+  "title": "Real closing salutation",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "That fixed it, thanks", "time": "11:00" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?", "time": "11:01" },
+    { "from": "client", "text": "No that is all", "time": "11:02" },
+    { "from": "you", "text": "Thank you for contacting Afrihost. Have a lovely day.", "time": "11:02" }
+  ],
+  "expected": {
+    "further_assistance": "met",
+    "salutation": "met",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}
