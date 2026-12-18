@@ -1,0 +1,10 @@
+{
+  "id": "07-not-fixed-confused",
+  "title": "Client is confused by the steps",
+  "expected": "not_fixed",
+  "messages": [
+    { "from": "client", "text": "I cannot find Usage in ClientZone" },
+    { "from": "you", "text": "Open ClientZone, choose the package, then open Usage on the left." },
+    { "from": "client", "text": "I do not see Usage anywhere, I am lost" }
+  ]
+}

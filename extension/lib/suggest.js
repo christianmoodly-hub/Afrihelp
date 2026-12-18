@@ -2,6 +2,7 @@
   var knowledgeIndex = null;
 
   var PHRASE_SYSTEM = 'Name the client problem in 3 to 8 plain words. Reply with the phrase only.';
+  var NO_REPEAT_LINE = 'Do not repeat earlier steps. Move the conversation forward.';
 
   function modelSettings(message, extra) {
     var settings = {
@@ -27,13 +28,75 @@
     return (messages || []).filter(function (item) { return item.from === 'client'; }).map(function (item) { return item.text; });
   }
 
+  function lastClientLooksLikeQuestion(messages) {
+    var last = Afrihelp.lastConversationalMessage(messages || []);
+    if (!last || last.from !== 'client') return false;
+    var text = String(last.text || '');
+    if (/\?/.test(text)) return true;
+    return /\b(how|what|where|when|why|which|can you|could you|please help)\b/i.test(text);
+  }
+
+  function applyProductFilter(draft, product) {
+    if (!Afrihelp.fixWrongProductPackage) return { text: draft, changed: false };
+    return Afrihelp.fixWrongProductPackage(draft, product);
+  }
+
+  async function draftFromModel(message, built, onDelta) {
+    var result = await Afrihelp.callOllama(modelSettings(message, {
+      onDelta: onDelta
+    }), built.system, built.user);
+    return { text: Afrihelp.redact(cleanDraft(result.text)), timings: result.timings };
+  }
+
   async function suggest(message) {
+    var closing = !!message.closing;
+    var signoff = !!message.signoff;
     var analysis = Afrihelp.analyse({
       messages: message.messages || [],
       verified: !!message.verified,
-      closing: !!message.closing,
-      signoff: !!message.signoff
+      closing: closing,
+      signoff: signoff
     });
+    var replyIntent = null;
+    var intentMeta = { skipped: true, retries: 0, fallback: false, timings: {} };
+
+    if (!closing && !signoff) {
+      var classified = await Afrihelp.classifyReplyIntent({
+        messages: message.messages || [],
+        stage: analysis.stage,
+        model: message.model,
+        num_ctx: message.num_ctx,
+        keep_alive: message.keep_alive,
+        num_thread: message.num_thread,
+        signal: message.signal,
+        closing: closing,
+        signoff: signoff
+      });
+      intentMeta = classified;
+      replyIntent = classified.intent || null;
+      if (replyIntent === 'thanks') {
+        closing = true;
+        analysis = Afrihelp.analyse({
+          messages: message.messages || [],
+          verified: !!message.verified,
+          closing: true,
+          signoff: false,
+          replyIntent: replyIntent
+        });
+      } else if (replyIntent === 'finished') {
+        signoff = true;
+        analysis = Afrihelp.analyse({
+          messages: message.messages || [],
+          verified: !!message.verified,
+          closing: false,
+          signoff: true,
+          replyIntent: replyIntent
+        });
+      } else if (replyIntent) {
+        analysis.replyIntent = replyIntent;
+      }
+    }
+
     var stage = analysis.stage;
     var help = [];
     var site = [];
@@ -41,7 +104,8 @@
     var query = '';
     var crm = '';
     var mojoLinked = !!message.mojoLinked;
-    if (stage === 'verified' || stage === 'solving' || stage === 'takeover') {
+    var searching = stage === 'verified' || stage === 'solving' || stage === 'takeover';
+    if (searching) {
       if (mojoLinked) crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
       query = Afrihelp.buildQuery({
@@ -79,7 +143,6 @@
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
     }));
     var displaySources = Afrihelp.selectSources(sources, stage);
-    // Below the threshold, keep sources for the UI/debug but do not feed them to the model.
     var promptSources = lowConfidence ? [] : displaySources;
 
     var built = Afrihelp.buildPrompt({
@@ -88,12 +151,13 @@
       instruction: message.instruction || '',
       product: message.product || '',
       verified: !!message.verified,
-      closing: !!message.closing,
-      signoff: !!message.signoff,
+      closing: closing,
+      signoff: signoff,
       crm: crm,
       mojoLinked: mojoLinked,
       screening: message.screening || null,
-      sources: promptSources
+      sources: promptSources,
+      replyIntent: replyIntent
     });
 
     var route = Afrihelp.routeFor(analysis);
@@ -102,12 +166,13 @@
     var draftError = '';
     var filterFallback = false;
     var timings = null;
+    var repeatGuard = 'off';
+    var productFix = false;
     try {
       if (route === 'template') {
         draft = Afrihelp.redact(Afrihelp.composeTemplate(analysis));
         rawDraft = draft;
       } else {
-        // Refuse cloud model names before any Ollama request that carries chat text.
         var modelName = String((message && message.model) || '').trim() || 'llama3.2';
         if (!Afrihelp.isLocalModel(modelName)) {
           throw new Error(Afrihelp.CLOUD_REFUSAL);
@@ -121,18 +186,52 @@
           filterFallback = !!openMeta.filterFallback;
         } else {
           if (message.onSources) message.onSources(displaySources);
-          var result = await Afrihelp.callOllama(modelSettings(message, {
-            onDelta: function (text) {
-              if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
-            }
-          }), built.system, built.user);
-          rawDraft = Afrihelp.redact(cleanDraft(result.text));
+          var first = await draftFromModel(message, built, function (text) {
+            if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
+          });
+          rawDraft = first.text;
+          timings = first.timings;
           var filterMeta = {};
           draft = Afrihelp.finalDraft(built.stage, rawDraft, filterMeta);
           filterFallback = !!filterMeta.filterFallback;
-          timings = result.timings;
+
+          if (Afrihelp.isRepeatDraft(draft, message.messages || [])) {
+            repeatGuard = 'triggered';
+            var retryBuilt = {
+              system: built.system + '\n' + NO_REPEAT_LINE,
+              user: built.user,
+              stage: built.stage
+            };
+            var second = await draftFromModel(message, retryBuilt, function (text) {
+              if (message.onDelta) message.onDelta(Afrihelp.redact(cleanDraft(text)));
+            });
+            rawDraft = second.text;
+            timings = second.timings;
+            filterMeta = {};
+            draft = Afrihelp.finalDraft(built.stage, rawDraft, filterMeta);
+            filterFallback = !!filterMeta.filterFallback;
+            if (Afrihelp.isRepeatDraft(draft, message.messages || [])) {
+              if (lastClientLooksLikeQuestion(message.messages || [])) {
+                draft = Afrihelp.clarifyingQuestion();
+              } else {
+                draft = Afrihelp.redact(Afrihelp.composeTemplate({
+                  stage: 'closing',
+                  promptMessages: analysis.promptMessages,
+                  cancel: analysis.cancel
+                }));
+                route = 'template';
+                displaySources = [];
+                promptSources = [];
+              }
+              rawDraft = draft;
+            }
+          }
         }
       }
+      var productResult = applyProductFilter(draft, message.product || '');
+      draft = productResult.text;
+      productFix = !!productResult.changed;
+      if (productFix) rawDraft = draft;
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
       draftError = error && error.message ? error.message : String(error);
@@ -157,7 +256,16 @@
       threshold: Afrihelp.RELEVANCE_THRESHOLD,
       topScore: topHelpScore || '',
       timings: timings,
-      mojoLinked: mojoLinked
+      mojoLinked: mojoLinked,
+      replyIntent: replyIntent,
+      intentSkipped: !!intentMeta.skipped,
+      intentFallback: !!intentMeta.fallback,
+      intentRetries: intentMeta.retries || 0,
+      intentTimings: intentMeta.timings || {},
+      repeatGuard: repeatGuard,
+      productFix: productFix,
+      closing: closing,
+      signoff: signoff
     };
   }
 
