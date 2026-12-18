@@ -42,12 +42,16 @@ test('code-decided expectations hold on assess-cases without calling the model',
     }
 
     if (fixture.expected && fixture.expected.periodic_check_in) {
-      // Prefer an explicit delay-cue cite from a message that looks like a cue.
       var cueId = '';
       packed.evidence.forEach(function (item) {
-        if (!cueId && /bear with me|one moment|while i check/i.test(item.text)) cueId = item.id;
+        if (!cueId && /bear with me|one moment|while i check|allow me a moment/i.test(item.text)) cueId = item.id;
       });
-      var checkIn = Afrihelp.assessPeriodicCheckIn(cueId, packed.evidence);
+      var cue = cueId
+        ? { verdict: 'met', evidence: cueId }
+        : { verdict: 'missing', evidence: '' };
+      if (fixture.expected.delay_cue === 'unsure') cue = { verdict: 'unsure', evidence: cueId || '' };
+      if (fixture.expected.delay_cue === 'missing') cue = { verdict: 'missing', evidence: '' };
+      var checkIn = Afrihelp.assessPeriodicCheckIn(cue, packed.evidence);
       assert.equal(
         checkIn.verdict,
         fixture.expected.periodic_check_in,

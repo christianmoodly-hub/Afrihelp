@@ -141,16 +141,18 @@ test('chat with no agent messages gives language items missing without crashing'
   const original = Afrihelp.callOllama;
   Afrihelp.callOllama = async function () {
     calls.push(1);
-    return { text: '{}', timings: {} };
+    return { text: '{"yes":false}', timings: {} };
   };
   try {
     const result = await Afrihelp.assessChat({
       messages: [bot('Welcome'), client('Hello')],
       model: 'llama3.2'
     });
-    assert.equal(calls.length, 0);
+    assert.equal(calls.length, 1); // cancel applicability only
     const empathy = result.items.filter(function (item) { return item.id === 'empathy'; })[0];
     assert.equal(empathy.verdict, 'missing');
+    const retention = result.items.filter(function (item) { return item.id === 'retention'; })[0];
+    assert.equal(retention.verdict, 'na');
     assert.equal(result.evidence.length, 0);
   } finally {
     Afrihelp.callOllama = original;
@@ -170,14 +172,15 @@ test('long-chat cap keeps the last 40 agent messages and stays near 1800 chars',
 });
 
 test('assessChat validates mocked model replies and retries once', async function () {
+  const supports = { text: '{"supports":true}', timings: {} };
   const queue = [
+    { text: '{"yes":false}', timings: {} },
     { text: 'not-json', timings: {} },
     {
       text: JSON.stringify({
         items: [
           { id: 'empathy', verdict: 'met', evidence: 'A1' },
           { id: 'delay_cue', verdict: 'met', evidence: 'A2' },
-          { id: 'retention', verdict: 'na', evidence: '' },
           { id: 'validate_client_product', verdict: 'missing', evidence: '' }
         ]
       }),
@@ -196,12 +199,13 @@ test('assessChat validates mocked model replies and retries once', async functio
     {
       text: JSON.stringify({
         items: [
-          { id: 'further_assistance', verdict: 'met', evidence: 'A4' },
+          { id: 'further_assistance', verdict: 'met', evidence: 'A5' },
           { id: 'salutation', verdict: 'missing', evidence: '' }
         ]
       }),
       timings: {}
-    }
+    },
+    supports, supports, supports, supports, supports
   ];
   const original = Afrihelp.callOllama;
   Afrihelp.callOllama = async function () {
@@ -234,6 +238,7 @@ test('assessChat validates mocked model replies and retries once', async functio
     assert.equal(byId.further_assistance.verdict, 'met');
     assert.ok(byId.empathy.snippet);
     assert.equal(queue.length, 0);
+    assert.match(result.seenLine, /Assessed \d+ agent messages/);
   } finally {
     Afrihelp.callOllama = original;
   }

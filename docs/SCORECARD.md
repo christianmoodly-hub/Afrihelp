@@ -12,8 +12,8 @@ Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor c
 | `validate_client_product` | Opening | Model | Account-verified toggle is passed as extra evidence only. |
 | `empathy` | Opening | Model | |
 | `delay_cue` | Opening | Model | Cue before a delay (“bear with me…”). |
-| `periodic_check_in` | Opening | Code | Uses the `delay_cue` cite; next agent message within 5 minutes. Missing times → `manual`. |
-| `retention` | Opening | Model | `na` allowed when the client never asked to cancel their own service. |
+| `periodic_check_in` | Opening | Code | Depends on `delay_cue`: met → 5-minute time check; missing → `na`; unsure → `unsure`. Missing times → `manual`. |
+| `retention` | Opening | Model | Only judged when a prior yes/no call says the client asked to cancel. Otherwise `na` (not shown in the summary). |
 | `technical_accuracy` | Troubleshooting | Manual | Agent ticks. |
 | `explain_break_down` | Troubleshooting | Manual | Agent ticks. |
 | `probing` | Troubleshooting | Model | |
@@ -42,11 +42,12 @@ Three sequential JSON calls (Opening, Troubleshooting, Closing):
 
 1. JSON must parse and contain only known ids for that group. One retry with a shorter prompt; then every item in the group becomes `unsure`.
 2. `met` requires `evidence` naming an existing agent message (`A1…An`). Otherwise → `unsure`.
-3. `na` is allowed only for `retention`.
-4. Items missing from the reply → `unsure`.
-5. UI shows the cited agent snippet (redacted, 80 characters) beside every `met`.
-6. `unsure` is shown as “Not sure, check it yourself”.
-7. Agent overrides are stored as flags per chat only (`assessOverrides`), never message text.
+3. Each language `met` gets a follow-up verify call on the cited message only (`{"supports":true|false}`). `false` → `unsure`.
+4. Closing items are judged on the last 3 agent messages only.
+5. Items missing from the reply → `unsure`.
+6. UI shows the cited agent snippet (redacted, 80 characters) beside every `met`, plus a muted “Assessed N agent messages…” line.
+7. `unsure` is shown as “Not sure, check it yourself”.
+8. Agent overrides are stored as flags per chat only (`assessOverrides`), never message text.
 
 ## Closing flow after Check scorecard
 

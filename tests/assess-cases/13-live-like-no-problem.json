@@ -1,0 +1,25 @@
+{
+  "id": "13-live-like-no-problem",
+  "title": "Invented live-like chat: greeting mistaken for goodbye",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": null,
+  "messages": [
+    { "from": "client", "text": "Hi", "time": "09:00" },
+    { "from": "you", "text": "Hi, thanks for messaging Afrihost. How can I help you today?", "time": "09:00" },
+    { "from": "client", "text": "[id]", "time": "09:01" },
+    { "from": "you", "text": "Thank you for providing your ID, please allow me a moment to verify your account", "time": "09:01" },
+    { "from": "you", "text": "Hello Alex, how may I be of assistance today?", "time": "09:02" },
+    { "from": "you", "text": "Are you still there?", "time": "09:03" },
+    { "from": "client", "text": "Yes", "time": "09:04" },
+    { "from": "you", "text": "Is there anything else I can help with today?", "time": "09:05" }
+  ],
+  "expected": {
+    "salutation": "unsure",
+    "further_assistance": "met",
+    "delay_cue": "met",
+    "periodic_check_in": "met",
+    "retention": "na",
+    "mojo_profile": "missing"
+  }
+}
