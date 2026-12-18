@@ -1,0 +1,10 @@
+{
+  "id": "02-finished-goodbye",
+  "title": "Client says goodbye after anything-else",
+  "expected": "finished",
+  "messages": [
+    { "from": "client", "text": "The line is working again" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?" },
+    { "from": "client", "text": "No thanks, that is all. Goodbye" }
+  ]
+}

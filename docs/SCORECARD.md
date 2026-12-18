@@ -64,3 +64,11 @@ npm run assess-bench -- --model llama3.2
 ```
 
 Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses non-local models with the same cloud guard as chat, and prints per-item agreement plus group timing.
+
+## Reply intent (Phase 6.1)
+
+Before drafting in `solving` / `verified` / `takeover` when the latest message is from the client, Afrihelp classifies `{"intent":"new_question|not_fixed|thanks|finished"}` with a tiny local JSON call (no phrase lists). `thanks` uses the anything-else template; `finished` uses the sign-off template. Local accuracy bench:
+
+```bash
+npm run intent-bench
+```
