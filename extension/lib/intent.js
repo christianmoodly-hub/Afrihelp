@@ -35,14 +35,54 @@
     });
   }
 
+  function clientMessageCount(messages) {
+    var count = 0;
+    (messages || []).forEach(function (message) {
+      if (message && message.from === 'client' && !message.system) count += 1;
+    });
+    return count;
+  }
+
+  // Closing/signoff only lasts until the client sends another message.
+  function closingExpired(closingAtClientCount, messages) {
+    if (closingAtClientCount == null || closingAtClientCount === '') {
+      // Legacy chats saved closing without a count: expire once the latest
+      // conversational message is from the client again.
+      var last = lastMessage(messages);
+      return !!(last && last.from === 'client');
+    }
+    var marked = Number(closingAtClientCount);
+    if (!isFinite(marked)) return false;
+    return clientMessageCount(messages) > marked;
+  }
+
+  function effectiveClosingFlags(input) {
+    input = input || {};
+    var closing = !!(input.closing);
+    var signoff = !!(input.signoff);
+    var expired = (closing || signoff) && closingExpired(input.closingAtClientCount, input.messages || []);
+    if (expired) {
+      return { closing: false, signoff: false, expired: true, sticky: false };
+    }
+    return { closing: closing, signoff: signoff, expired: false, sticky: closing || signoff };
+  }
+
   function shouldClassifyIntent(input) {
     input = input || {};
-    if (input.closing || input.signoff) return false;
     var messages = input.messages || [];
+    var flags = effectiveClosingFlags({
+      closing: input.closing,
+      signoff: input.signoff,
+      closingAtClientCount: input.closingAtClientCount,
+      messages: messages
+    });
+    // Sticky closing/signoff (no newer client message) skips intent; expired flags do not.
+    if (flags.sticky) return false;
     var last = lastMessage(messages);
     if (!last || last.from !== 'client') return false;
     if (!agentHasSpoken(messages)) return false;
     var stage = input.stage || '';
+    // After closing expired, analyse is re-run without closing, so stage is solving/verified/takeover.
     return stage === 'solving' || stage === 'verified' || stage === 'takeover';
   }
 
@@ -254,6 +294,9 @@
   root.Afrihelp.REPEAT_NGRAM_SIZE = REPEAT_NGRAM_SIZE;
   root.Afrihelp.REPEAT_NGRAM_THRESHOLD = REPEAT_NGRAM_THRESHOLD;
   root.Afrihelp.REPEAT_MIN_WORDS = REPEAT_MIN_WORDS;
+  root.Afrihelp.clientMessageCount = clientMessageCount;
+  root.Afrihelp.closingExpired = closingExpired;
+  root.Afrihelp.effectiveClosingFlags = effectiveClosingFlags;
   root.Afrihelp.shouldClassifyIntent = shouldClassifyIntent;
   root.Afrihelp.formatIntentChat = formatIntentChat;
   root.Afrihelp.parseIntentJson = parseIntentJson;
@@ -266,4 +309,9 @@
   root.Afrihelp.clarifyingQuestion = clarifyingQuestion;
   root.Afrihelp.intentLabel = intentLabel;
   root.Afrihelp.lastConversationalMessage = lastMessage;
+  root.Afrihelp.ASSESS_TIMEOUT_MS = 120000;
+  root.Afrihelp.assessTimedOut = function (lastProgressAt, now, limit) {
+    limit = limit == null ? 120000 : limit;
+    return (Number(now) - Number(lastProgressAt)) >= limit;
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

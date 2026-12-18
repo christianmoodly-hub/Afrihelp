@@ -89,7 +89,7 @@
   function freshChat(index) {
     return {
       label: 'Chat ' + (index + 1), product: '', checks: {}, assessOverrides: {}, cancel: false, signup: false,
-      status: '', instruction: '', verified: false, closing: false, waitingSince: null
+      status: '', instruction: '', verified: false, closing: false, closingAtClientCount: null, waitingSince: null
     };
   }
   function migrateChat(chat, index) {
@@ -105,8 +105,25 @@
     next.instruction = chat.instruction || '';
     next.verified = !!chat.verified;
     next.closing = chat.closing === 'signoff' ? 'signoff' : ((chat.closing || chat.stage === 'closing') ? 'ask' : false);
+    next.closingAtClientCount = chat.closingAtClientCount == null ? null : chat.closingAtClientCount;
     next.waitingSince = chat.waitingSince || null;
     return next;
+  }
+
+  function setClosing(chat, mode) {
+    if (!chat) return;
+    chat.closing = mode || false;
+    if (mode === 'ask' || mode === 'signoff') {
+      chat.closingAtClientCount = Afrihelp.clientMessageCount((ui.transcript && ui.transcript.messages) || []);
+    } else {
+      chat.closingAtClientCount = null;
+    }
+  }
+
+  function clearClosing(chat) {
+    if (!chat) return;
+    chat.closing = false;
+    chat.closingAtClientCount = null;
   }
   function defaults() {
     var chats = [];
@@ -504,7 +521,19 @@
 
   function closingFlags(chat) {
     var mode = chat && chat.closing;
-    return { closing: mode === true || mode === 'ask', signoff: mode === 'signoff' };
+    var raw = { closing: mode === true || mode === 'ask', signoff: mode === 'signoff' };
+    var effective = Afrihelp.effectiveClosingFlags({
+      closing: raw.closing,
+      signoff: raw.signoff,
+      closingAtClientCount: chat && chat.closingAtClientCount,
+      messages: (ui.transcript && ui.transcript.messages) || []
+    });
+    return {
+      closing: effective.closing,
+      signoff: effective.signoff,
+      expired: effective.expired,
+      sticky: effective.sticky
+    };
   }
 
   function decisionFor(chat) {
@@ -515,6 +544,12 @@
       closing: flags.closing,
       signoff: flags.signoff
     });
+  }
+
+  function displayStageLabel(response, chat) {
+    if (response && response.stageNote) return response.stageNote;
+    var stage = (response && response.stage) || decisionFor(chat).stage;
+    return stageLabel(stage);
   }
 
   function writingSeconds() {
@@ -772,7 +807,9 @@
   function renderChats() {
     var chat = S.chats[S.active];
     var decision = decisionFor(chat);
-    var stageText = stageLabel(decision.stage) + (decision.thirdParty ? ' · account holder' : '');
+    var stageText = (ui.debug && ui.debug.stage
+      ? stageLabel(ui.debug.stage)
+      : stageLabel(decision.stage)) + (decision.thirdParty ? ' · account holder' : '');
     var slots = S.chats.map(function (item, index) {
       return '<button class="slot' + (index === S.active ? ' on' : '') + '" data-act="pick" data-i="' + index + '"><b data-slotlabel="' + index + '">' + esc(item.label) + '</b><small>' + esc(item.product || 'no product yet') + '</small></button>';
     }).join('');
@@ -1109,7 +1146,15 @@
     if (chat && chat.ok && slot === S.active && ui.assessResult && !ui.assessing) {
       var nextAgentCount = agentMessageCount(chat.messages || []);
       if (nextAgentCount > (ui.assessAgentCount || 0)) {
-        runAssess({ skipClosing: true });
+        scheduleAssessRefresh();
+      }
+    }
+    var activeChat = S.chats[slot];
+    if (activeChat && (activeChat.closing === 'ask' || activeChat.closing === 'signoff')) {
+      var expired = Afrihelp.closingExpired(activeChat.closingAtClientCount, (chat && chat.messages) || []);
+      if (expired) {
+        clearClosing(activeChat);
+        if (slot === S.active) save();
       }
     }
     if (ui.view !== 'chats') return;
@@ -1350,9 +1395,33 @@
   }
 
   async function applyClosingFromAssess(chat, result) {
+    var messages = (ui.transcript && ui.transcript.messages) || [];
+    var last = Afrihelp.lastConversationalMessage(messages);
+    if (last && last.from === 'client') {
+      var base = Afrihelp.analyse({
+        messages: messages,
+        verified: !!(chat && chat.verified)
+      });
+      var classified = await Afrihelp.classifyReplyIntent({
+        messages: messages,
+        stage: base.stage,
+        model: settings.model,
+        num_ctx: settings.num_ctx,
+        keep_alive: settings.keep_alive,
+        num_thread: settings.num_thread,
+        closing: false,
+        signoff: false
+      });
+      if (classified.intent === 'thanks') setClosing(chat, 'ask');
+      else if (classified.intent === 'finished') setClosing(chat, 'signoff');
+      else clearClosing(chat);
+      save();
+      await runSuggest();
+      return;
+    }
     var further = itemVerdict(result, 'further_assistance');
     if (further !== 'met') {
-      chat.closing = 'ask';
+      setClosing(chat, 'ask');
       save();
       await runSuggest();
       return;
@@ -1362,17 +1431,40 @@
       num_ctx: settings.num_ctx,
       keep_alive: settings.keep_alive,
       num_thread: settings.num_thread,
-      latestClientMessage: latestClientText((ui.transcript && ui.transcript.messages) || [])
+      latestClientMessage: latestClientText(messages)
     });
     if (finished.finished) {
-      chat.closing = 'signoff';
+      setClosing(chat, 'signoff');
       save();
       await runSuggest();
       return;
     }
-    chat.closing = false;
+    clearClosing(chat);
     save();
     await runSuggest();
+  }
+
+  var pendingAssessRefresh = false;
+  var assessWatchdog = null;
+  var ASSESS_TIMEOUT_MS = Afrihelp.ASSESS_TIMEOUT_MS || 120000;
+
+  function stopAssessWatchdog() {
+    if (assessWatchdog) clearInterval(assessWatchdog);
+    assessWatchdog = null;
+  }
+
+  function scheduleAssessRefresh() {
+    if (ui.suggesting) {
+      pendingAssessRefresh = true;
+      return;
+    }
+    runAssess({ skipClosing: true });
+  }
+
+  function flushPendingAssessRefresh() {
+    if (!pendingAssessRefresh) return;
+    pendingAssessRefresh = false;
+    if (ui.assessResult) runAssess({ skipClosing: true });
   }
 
   async function runAssess(options) {
@@ -1383,14 +1475,30 @@
       showAssess();
       return;
     }
+    if (options.skipClosing && ui.suggesting) {
+      pendingAssessRefresh = true;
+      return;
+    }
     if (assessController) assessController.abort();
     var controller = new AbortController();
     assessController = controller;
     var token = ++assessToken;
+    var lastProgressAt = Date.now();
     ui.assessing = true;
     ui.assessStatus = 'Checking Opening…';
     ui.assessError = '';
     showAssess();
+    stopAssessWatchdog();
+    assessWatchdog = setInterval(function () {
+      if (token !== assessToken) return;
+      if (Date.now() - lastProgressAt < ASSESS_TIMEOUT_MS) return;
+      stopAssessWatchdog();
+      try { controller.abort(); } catch (error) {}
+      ui.assessing = false;
+      ui.assessStatus = '';
+      ui.assessError = 'Scorecard is taking too long. Press Check scorecard to retry';
+      showAssess();
+    }, 5000);
     try {
       var link = linkedForActive();
       var result = await Afrihelp.assessChat({
@@ -1407,11 +1515,13 @@
         overrides: (chat && chat.assessOverrides) || {},
         onProgress: function (status) {
           if (token !== assessToken) return;
+          lastProgressAt = Date.now();
           ui.assessStatus = status;
           showAssess();
         }
       });
       if (token !== assessToken) return;
+      stopAssessWatchdog();
       result.baseItems = (result.items || []).map(function (item) {
         return {
           id: item.id,
@@ -1434,8 +1544,18 @@
       showAssess();
       if (!options.skipClosing) await applyClosingFromAssess(chat, result);
     } catch (error) {
-      if (error && error.name === 'AbortError') return;
+      if (error && error.name === 'AbortError') {
+        if (token === assessToken) {
+          stopAssessWatchdog();
+          if (ui.assessing && !ui.assessError) {
+            ui.assessing = false;
+            ui.assessStatus = '';
+          }
+        }
+        return;
+      }
       if (token !== assessToken) return;
+      stopAssessWatchdog();
       ui.assessing = false;
       ui.assessStatus = '';
       ui.assessError = error && error.message ? error.message : String(error);
@@ -1497,8 +1617,9 @@
         product: product,
         mojoLinked: !!mojo.linked,
         verified: !!chat.verified,
-        closing: closingFlags(chat).closing,
-        signoff: closingFlags(chat).signoff,
+        closing: chat.closing === 'ask' || chat.closing === true,
+        signoff: chat.closing === 'signoff',
+        closingAtClientCount: chat.closingAtClientCount,
         model: settings.model,
         num_ctx: settings.num_ctx,
         temperature: settings.temperature,
@@ -1520,18 +1641,34 @@
           if (ui.firstTokenSeconds == null && ui.writingSince) {
             ui.firstTokenSeconds = Math.round((Date.now() - ui.writingSince) / 10) / 100;
           }
-          ui.drafts = [{ label: stageLabel(decisionFor(chat).stage), text: text }];
+          ui.drafts = [{ label: displayStageLabel({ stage: decisionFor(chat).stage }, chat), text: text }];
           showDrafts();
         }
       });
     } catch (error) {
-      if (token !== suggestToken || S.active !== slot || (error && error.name === 'AbortError')) return;
+      if (token !== suggestToken || S.active !== slot || (error && error.name === 'AbortError')) {
+        if (token === suggestToken) {
+          ui.suggesting = false;
+          flushPendingAssessRefresh();
+        }
+        return;
+      }
       response = { ok: false, error: error && error.message ? error.message : 'The draft could not be written.' };
     }
     if (token !== suggestToken || S.active !== slot) return;
     stopWritingClock();
     ui.writingSince = null;
     response = response || { ok: false, error: 'No reply came back.' };
+    if (response.clearedClosing) {
+      clearClosing(chat);
+      save();
+    } else if (response.closing && !response.signoff && chat.closing !== 'ask') {
+      setClosing(chat, 'ask');
+      save();
+    } else if (response.signoff && chat.closing !== 'signoff') {
+      setClosing(chat, 'signoff');
+      save();
+    }
     ui.help = response.help || [];
     ui.lowConfidence = !!response.lowConfidence;
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
@@ -1543,7 +1680,7 @@
     var timings = response.timings || {};
     if (ui.firstTokenSeconds != null) timings.first_token_seconds = ui.firstTokenSeconds;
     ui.debug = {
-      stage: response.stage || decisionFor(chat).stage,
+      stage: response.stageNote || response.stage || decisionFor(chat).stage,
       system: response.system || '',
       prompt: response.prompt || '',
       sources: response.sources || [],
@@ -1562,10 +1699,16 @@
     };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
-      ui.drafts = [{ label: stageLabel(ui.debug.stage), text: response.draft, sources: sources, instant: !!response.instant }];
+      ui.drafts = [{
+        label: displayStageLabel(response, chat),
+        text: response.draft,
+        sources: sources,
+        instant: !!response.instant
+      }];
     }
     ui.suggesting = false;
     showDrafts();
+    flushPendingAssessRefresh();
   }
 
   document.addEventListener('click', function (event) {
@@ -1589,9 +1732,9 @@
     }
     else if (action === 'intent-override') {
       var mode = el.getAttribute('data-mode');
-      if (mode === 'signoff') chat.closing = 'signoff';
-      else if (mode === 'ask') chat.closing = 'ask';
-      else chat.closing = false;
+      if (mode === 'signoff') setClosing(chat, 'signoff');
+      else if (mode === 'ask') setClosing(chat, 'ask');
+      else clearClosing(chat);
       save();
       render();
       if (ui.transcript && ui.transcript.ok) runSuggest();
