@@ -41,8 +41,15 @@
   }
 
   async function suggest(message) {
-    var closing = !!message.closing;
-    var signoff = !!message.signoff;
+    var flags = Afrihelp.effectiveClosingFlags({
+      closing: !!message.closing,
+      signoff: !!message.signoff,
+      closingAtClientCount: message.closingAtClientCount,
+      messages: message.messages || []
+    });
+    var closing = flags.closing;
+    var signoff = flags.signoff;
+    var clearedClosing = !!flags.expired;
     var analysis = Afrihelp.analyse({
       messages: message.messages || [],
       verified: !!message.verified,
@@ -51,8 +58,9 @@
     });
     var replyIntent = null;
     var intentMeta = { skipped: true, retries: 0, fallback: false, timings: {} };
+    var stageNote = '';
 
-    if (!closing && !signoff) {
+    if (!flags.sticky) {
       var classified = await Afrihelp.classifyReplyIntent({
         messages: message.messages || [],
         stage: analysis.stage,
@@ -61,13 +69,15 @@
         keep_alive: message.keep_alive,
         num_thread: message.num_thread,
         signal: message.signal,
-        closing: closing,
-        signoff: signoff
+        closing: false,
+        signoff: false,
+        closingAtClientCount: message.closingAtClientCount
       });
       intentMeta = classified;
       replyIntent = classified.intent || null;
       if (replyIntent === 'thanks') {
         closing = true;
+        signoff = false;
         analysis = Afrihelp.analyse({
           messages: message.messages || [],
           verified: !!message.verified,
@@ -76,6 +86,7 @@
           replyIntent: replyIntent
         });
       } else if (replyIntent === 'finished') {
+        closing = false;
         signoff = true;
         analysis = Afrihelp.analyse({
           messages: message.messages || [],
@@ -86,6 +97,9 @@
         });
       } else if (replyIntent) {
         analysis.replyIntent = replyIntent;
+        if (clearedClosing && (replyIntent === 'new_question' || replyIntent === 'not_fixed')) {
+          stageNote = 'Solving (new question after closing)';
+        }
       }
     }
 
@@ -263,7 +277,9 @@
       repeatGuard: repeatGuard,
       productFix: productFix,
       closing: closing,
-      signoff: signoff
+      signoff: signoff,
+      clearedClosing: clearedClosing,
+      stageNote: stageNote || ''
     };
   }
 
