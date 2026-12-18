@@ -28,14 +28,6 @@
     return (messages || []).filter(function (item) { return item.from === 'client'; }).map(function (item) { return item.text; });
   }
 
-  function lastClientLooksLikeQuestion(messages) {
-    var last = Afrihelp.lastConversationalMessage(messages || []);
-    if (!last || last.from !== 'client') return false;
-    var text = String(last.text || '');
-    if (/\?/.test(text)) return true;
-    return /\b(how|what|where|when|why|which|can you|could you|please help)\b/i.test(text);
-  }
-
   function applyProductFilter(draft, product) {
     if (!Afrihelp.fixWrongProductPackage) return { text: draft, changed: false };
     return Afrihelp.fixWrongProductPackage(draft, product);
@@ -211,9 +203,15 @@
             draft = Afrihelp.finalDraft(built.stage, rawDraft, filterMeta);
             filterFallback = !!filterMeta.filterFallback;
             if (Afrihelp.isRepeatDraft(draft, message.messages || [])) {
-              if (lastClientLooksLikeQuestion(message.messages || [])) {
-                draft = Afrihelp.clarifyingQuestion();
+              var useClarify = replyIntent === 'not_fixed' ||
+                replyIntent === 'new_question' ||
+                ((replyIntent == null || replyIntent === '') &&
+                  (built.stage === 'solving' || built.stage === 'takeover'));
+              if (useClarify) {
+                draft = Afrihelp.clarifyingQuestion(message.messages || []);
               } else {
+                // thanks / finished already use templates; null with no open problem
+                // may fall back to anything-else only.
                 draft = Afrihelp.redact(Afrihelp.composeTemplate({
                   stage: 'closing',
                   promptMessages: analysis.promptMessages,
