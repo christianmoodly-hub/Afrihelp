@@ -1726,6 +1726,8 @@
     ui.replyIntent = response.replyIntent || null;
     if (response.intentOverride && response.intentNote) {
       ui.intentNote = response.intentNote;
+    } else if (response.intentUnknown) {
+      ui.intentNote = Afrihelp.INTENT_UNKNOWN_NOTE || 'Could not tell what the client meant, use the buttons';
     } else {
       ui.intentNote = ui.replyIntent
         ? ('Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent))

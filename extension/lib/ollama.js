@@ -180,12 +180,60 @@
     return tagModels;
   }
 
+  var OLLAMA_SCHEMA_MIN = '0.5.0';
+  var cachedOllamaVersion = '';
+  var schemaSupportKnown = false;
+  var schemaSupported = true;
+
+  function versionParts(value) {
+    return String(value || '').replace(/^v/i, '').split('.').map(function (part) {
+      return parseInt(part, 10) || 0;
+    });
+  }
+
+  function versionAtLeast(have, need) {
+    var a = versionParts(have);
+    var b = versionParts(need);
+    for (var i = 0; i < 3; i++) {
+      if ((a[i] || 0) > (b[i] || 0)) return true;
+      if ((a[i] || 0) < (b[i] || 0)) return false;
+    }
+    return true;
+  }
+
+  async function fetchOllamaVersion() {
+    if (cachedOllamaVersion) return cachedOllamaVersion;
+    try {
+      var response = await fetch('http://127.0.0.1:11434/api/version');
+      if (!response.ok) return '';
+      var body = await response.json().catch(function () { return {}; });
+      cachedOllamaVersion = String(body.version || '').trim();
+      return cachedOllamaVersion;
+    } catch (error) {
+      return '';
+    }
+  }
+
+  async function structuredFormat(schema) {
+    if (!schemaSupportKnown) {
+      var version = await fetchOllamaVersion();
+      schemaSupportKnown = true;
+      schemaSupported = !version || versionAtLeast(version, OLLAMA_SCHEMA_MIN);
+    }
+    if (!schemaSupported) return 'json';
+    return schema;
+  }
+
   root.Afrihelp.CLOUD_REFUSAL = CLOUD_REFUSAL;
+  root.Afrihelp.OLLAMA_SCHEMA_MIN = OLLAMA_SCHEMA_MIN;
   root.Afrihelp.modelNameOf = modelNameOf;
   root.Afrihelp.isLocalModel = isLocalModel;
   root.Afrihelp.modelInstalled = modelInstalled;
   root.Afrihelp.classifySelected = classifySelected;
   root.Afrihelp.findTagEntry = findTagEntry;
+  root.Afrihelp.versionAtLeast = versionAtLeast;
+  root.Afrihelp.fetchOllamaVersion = fetchOllamaVersion;
+  root.Afrihelp.structuredFormat = structuredFormat;
 
   root.Afrihelp.checkOllama = async function (input) {
     var selected = settingsOf(input).model;
@@ -209,10 +257,15 @@
     });
     var selectedKind = classifySelected(selected, tagModels);
     var modelFound = selectedKind === 'local';
+    var version = await fetchOllamaVersion();
+    var schemaOk = !version || versionAtLeast(version, OLLAMA_SCHEMA_MIN);
     var message = '';
     if (selectedKind === 'cloud') message = CLOUD_REFUSAL;
     else if (selectedKind === 'not-installed') message = 'Selected model ' + selected + ' is not installed. Run ollama pull ' + selected + '.';
     else message = 'Selected model ' + selected + ' is local.';
+    if (version && !schemaOk) {
+      message += ' Structured JSON needs Ollama ' + OLLAMA_SCHEMA_MIN + ' or newer (this PC has ' + version + '). Classifier calls will fall back to format json.';
+    }
     return {
       ok: true,
       models: localModels,
@@ -222,6 +275,8 @@
       modelFound: modelFound,
       selected: selected,
       selectedKind: selectedKind,
+      version: version,
+      schemaSupported: schemaOk,
       message: message
     };
   };

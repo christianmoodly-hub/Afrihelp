@@ -180,6 +180,9 @@
     if (decision.replyIntent === 'not_fixed') {
       lines.push('The client says the earlier steps did not work or they are confused. Ask what happened at the step that failed. Offer one smaller next step or another route. Do not repeat the same steps you already gave.');
     }
+    if (decision.replyIntent === 'unknown') {
+      lines.push('Could not tell what the client meant. Stay with the current problem. Do not sign off, do not ask if there is anything else, and do not repeat earlier steps.');
+    }
     return lines;
   }
 

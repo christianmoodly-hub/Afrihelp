@@ -70,10 +70,16 @@ Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses 
 
 Before drafting in `solving` / `verified` / `takeover` when the latest message is from the client, Afrihelp runs two tiny local JSON calls (no phrase lists):
 
-1. **Step A** on the agent’s last message plus the client’s reply: `{"agent_state":"still_working|asked_client_something|gave_answer|offered_more_help"}`. If the agent is still working or asked the client something, the intent is `new_question` and step B is skipped.
-2. **Step B** (only after `gave_answer` or `offered_more_help`): `{"intent":"new_question|not_fixed|thanks|finished"}`.
+1. **Step A** on the agent’s last message plus the client’s reply: `{"agent_state":"..."}` with a JSON schema enum. If the agent is still working or asked the client something, the intent is `new_question` and step B is skipped.
+2. **Step B** (only after `gave_answer` or `offered_more_help`): `{"intent":"..."}` with a JSON schema enum.
 
-`thanks` uses the anything-else template. `finished` uses the sign-off template only when step A said the problem was handled (`gave_answer` or `offered_more_help`). Unknown output falls back to `new_question`.
+`thanks` uses the anything-else template. `finished` uses the sign-off template only when step A said the problem was handled (`gave_answer` or `offered_more_help`). If both attempts fail to parse, the result is unknown: no sign-off, no anything-else template, and the UI says “Could not tell what the client meant, use the buttons”.
+
+Structured outputs need Ollama **0.5.0** or newer. Older Ollama falls back to `format: "json"`. Token caps: step A 40, step B 40, scorecard verify 30. The retry uses only the last agent message and client reply (200 characters each) plus the allowed values.
+
+```bash
+npm run intent-bench -- --raw
+```
 
 The agent can override with **Still solving**, **Ask anything else**, or **Sign off**. That choice is stored as `intentOverride` (`atClientCount` + intent, no text) until the client speaks again.
 

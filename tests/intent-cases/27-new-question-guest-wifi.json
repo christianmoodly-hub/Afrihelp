@@ -1,0 +1,12 @@
+{
+  "id": "27-new-question-guest-wifi",
+  "title": "New question after the first problem is solved",
+  "expected": "new_question",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The Wi-Fi password reset worked" },
+    { "from": "you", "text": "Glad that worked." },
+    { "from": "client", "text": "How do I turn on a guest network as well?" }
+  ]
+}

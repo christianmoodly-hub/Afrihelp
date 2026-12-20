@@ -1,0 +1,12 @@
+{
+  "id": "30-finished-nothing-else",
+  "title": "Nothing else after further assistance",
+  "expected": "finished",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The domain now points to the hosting" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "Nothing else from my side" }
+  ]
+}

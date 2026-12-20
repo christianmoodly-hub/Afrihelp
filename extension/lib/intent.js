@@ -4,8 +4,10 @@
   var INTENTS = ['new_question', 'not_fixed', 'thanks', 'finished'];
   var AGENT_STATES = ['still_working', 'asked_client_something', 'gave_answer', 'offered_more_help'];
   var INTENT_CAP = 600;
-  var INTENT_PREDICT = 20;
-  var AGENT_STATE_PREDICT = 12;
+  var INTENT_PREDICT = 40;
+  var AGENT_STATE_PREDICT = 40;
+  var RETRY_CLIP = 200;
+  var UNKNOWN_NOTE = 'Could not tell what the client meant, use the buttons';
   var DEFAULT_INTENT = 'new_question';
   var CONNECTIVITY = ['fibre', 'fiber', 'dsl', 'lte', 'airmobile', 'voip', 'wireless', 'fixed wireless'];
   var OVERRIDE_LABELS = {
@@ -216,10 +218,44 @@
     return line('Agent', agent) + '\n' + line('Client', client);
   }
 
+  function agentStateSchema() {
+    return {
+      type: 'object',
+      properties: {
+        agent_state: { type: 'string', enum: AGENT_STATES.slice() }
+      },
+      required: ['agent_state']
+    };
+  }
+
+  function intentSchema() {
+    return {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', enum: INTENTS.slice() }
+      },
+      required: ['intent']
+    };
+  }
+
+  function clipText(text, max) {
+    var value = String(text || '').replace(/\s+/g, ' ').trim();
+    if (root.Afrihelp.redact) value = root.Afrihelp.redact(value);
+    if (value.length > max) return value.slice(0, max);
+    return value;
+  }
+
+  function formatRetryTurn(messages) {
+    var agent = lastAgentMessage(messages);
+    var client = lastMessage(messages);
+    if (!agent || !client) return '(none)';
+    return 'Agent: ' + clipText(agent.text, RETRY_CLIP) + '\nClient: ' + clipText(client.text, RETRY_CLIP);
+  }
+
   function agentStatePrompt(turn) {
     return [
       'Look only at the agent\'s last message and the client\'s reply.',
-      'Reply with JSON only: {"agent_state":"still_working|asked_client_something|gave_answer|offered_more_help"}',
+      'Reply with JSON only: {"agent_state":"<one allowed value>"}',
       'Meanings:',
       '- still_working: the agent said it is checking, verifying, or needs a moment.',
       '- asked_client_something: the agent asked a question or asked for details.',
@@ -230,7 +266,24 @@
     ].join('\n');
   }
 
-  function classifySettings(input, numPredict) {
+  function agentStateRetryPrompt(messages) {
+    return [
+      formatRetryTurn(messages),
+      'Allowed agent_state values: still_working, asked_client_something, gave_answer, offered_more_help.'
+    ].join('\n');
+  }
+
+  function intentRetryPrompt(messages) {
+    return [
+      formatRetryTurn(messages),
+      'Allowed intent values: new_question, not_fixed, thanks, finished.'
+    ].join('\n');
+  }
+
+  async function classifySettings(input, numPredict, schema) {
+    var format = schema || 'json';
+    if (root.Afrihelp.structuredFormat) format = await root.Afrihelp.structuredFormat(schema || 'json');
+    else if (!schema) format = 'json';
     return {
       model: input.model || 'llama3.2',
       num_ctx: input.num_ctx || 4096,
@@ -238,7 +291,7 @@
       num_thread: input.num_thread,
       temperature: 0,
       num_predict: numPredict,
-      format: 'json',
+      format: format,
       stream: false,
       allowEmpty: true,
       signal: input.signal
@@ -247,22 +300,41 @@
 
   async function classifyAgentState(input) {
     input = input || {};
-    var settings = classifySettings(input, AGENT_STATE_PREDICT);
+    var settings = await classifySettings(input, AGENT_STATE_PREDICT, agentStateSchema());
     var system = 'You classify what the agent just did. Reply with JSON only.';
     var turn = formatAgentStateTurn(input.messages || []);
     var first = await root.Afrihelp.callOllama(settings, system, agentStatePrompt(turn));
     try {
-      return { agentState: parseAgentStateJson(first && first.text), timings: first.timings || {}, retries: 0 };
+      return {
+        agentState: parseAgentStateJson(first && first.text),
+        timings: first.timings || {},
+        retries: 0,
+        raw: first && first.text,
+        parseFailed: false
+      };
     } catch (error) {
-      var retry = await root.Afrihelp.callOllama(settings, system, agentStatePrompt(turn));
+      var retry = await root.Afrihelp.callOllama(settings, system, agentStateRetryPrompt(input.messages || []));
       try {
-        return { agentState: parseAgentStateJson(retry && retry.text), timings: retry.timings || {}, retries: 1 };
+        return {
+          agentState: parseAgentStateJson(retry && retry.text),
+          timings: retry.timings || {},
+          retries: 1,
+          raw: retry && retry.text,
+          parseFailed: false,
+          firstRaw: first && first.text,
+          firstParseError: error && error.message ? error.message : 'parse-failed'
+        };
       } catch (retryError) {
         return {
           agentState: null,
           timings: (retry && retry.timings) || (first && first.timings) || {},
           retries: 1,
-          fallback: true
+          fallback: true,
+          parseFailed: true,
+          raw: retry && retry.text,
+          parseError: retryError && retryError.message ? retryError.message : 'parse-failed',
+          firstRaw: first && first.text,
+          firstParseError: error && error.message ? error.message : 'parse-failed'
         };
       }
     }
@@ -270,22 +342,42 @@
 
   async function classifyClientReply(input) {
     input = input || {};
-    var settings = classifySettings(input, INTENT_PREDICT);
+    var settings = await classifySettings(input, INTENT_PREDICT, intentSchema());
     var system = 'You classify support-chat replies. Reply with JSON only.';
     var prompt = intentPrompt(formatIntentChat(input.messages || [], INTENT_CAP));
     var first = await root.Afrihelp.callOllama(settings, system, prompt);
     try {
-      return { intent: parseIntentJson(first && first.text), timings: first.timings || {}, retries: 0 };
+      return {
+        intent: parseIntentJson(first && first.text),
+        timings: first.timings || {},
+        retries: 0,
+        raw: first && first.text,
+        parseFailed: false
+      };
     } catch (error) {
-      var retry = await root.Afrihelp.callOllama(settings, system, intentPrompt(formatIntentChat(input.messages || [], 400)));
+      var retry = await root.Afrihelp.callOllama(settings, system, intentRetryPrompt(input.messages || []));
       try {
-        return { intent: parseIntentJson(retry && retry.text), timings: retry.timings || {}, retries: 1 };
+        return {
+          intent: parseIntentJson(retry && retry.text),
+          timings: retry.timings || {},
+          retries: 1,
+          raw: retry && retry.text,
+          parseFailed: false,
+          firstRaw: first && first.text,
+          firstParseError: error && error.message ? error.message : 'parse-failed'
+        };
       } catch (retryError) {
         return {
-          intent: DEFAULT_INTENT,
+          intent: null,
+          unknown: true,
           timings: (retry && retry.timings) || (first && first.timings) || {},
           retries: 1,
-          fallback: true
+          fallback: true,
+          parseFailed: true,
+          raw: retry && retry.text,
+          parseError: retryError && retryError.message ? retryError.message : 'parse-failed',
+          firstRaw: first && first.text,
+          firstParseError: error && error.message ? error.message : 'parse-failed'
         };
       }
     }
@@ -310,7 +402,24 @@
     }
     var stepA = await classifyAgentState(input);
     var agentState = stepA.agentState;
-    if (!agentState || agentState === 'still_working' || agentState === 'asked_client_something') {
+    if (!agentState) {
+      return {
+        intent: null,
+        unknown: true,
+        skipped: false,
+        agentState: null,
+        ranStepB: false,
+        timings: stepA.timings || {},
+        retries: stepA.retries || 0,
+        fallback: true,
+        parseFailed: true,
+        raw: stepA.raw,
+        parseError: stepA.parseError,
+        firstRaw: stepA.firstRaw,
+        firstParseError: stepA.firstParseError
+      };
+    }
+    if (agentState === 'still_working' || agentState === 'asked_client_something') {
       return {
         intent: DEFAULT_INTENT,
         skipped: false,
@@ -318,11 +427,28 @@
         ranStepB: false,
         timings: stepA.timings || {},
         retries: stepA.retries || 0,
-        fallback: !!stepA.fallback || !agentState
+        fallback: false
       };
     }
     var stepB = await classifyClientReply(input);
-    var intent = stepB.intent || DEFAULT_INTENT;
+    if (!stepB.intent || stepB.unknown) {
+      return {
+        intent: null,
+        unknown: true,
+        skipped: false,
+        agentState: agentState,
+        ranStepB: true,
+        timings: stepB.timings || stepA.timings || {},
+        retries: (stepA.retries || 0) + (stepB.retries || 0),
+        fallback: true,
+        parseFailed: true,
+        raw: stepB.raw,
+        parseError: stepB.parseError,
+        firstRaw: stepB.firstRaw,
+        firstParseError: stepB.firstParseError
+      };
+    }
+    var intent = stepB.intent;
     if (intent === 'finished' && !problemHandled(agentState)) {
       intent = DEFAULT_INTENT;
     }
@@ -333,7 +459,12 @@
       ranStepB: true,
       timings: stepB.timings || stepA.timings || {},
       retries: (stepA.retries || 0) + (stepB.retries || 0),
-      fallback: !!stepB.fallback
+      fallback: !!stepB.fallback,
+      parseFailed: !!stepB.parseFailed,
+      raw: stepB.raw,
+      parseError: stepB.parseError,
+      firstRaw: stepB.firstRaw,
+      firstParseError: stepB.firstParseError
     };
   }
 
@@ -466,6 +597,11 @@
   root.Afrihelp.parseAgentStateJson = parseAgentStateJson;
   root.Afrihelp.formatAgentStateTurn = formatAgentStateTurn;
   root.Afrihelp.classifyAgentState = classifyAgentState;
+  root.Afrihelp.INTENT_UNKNOWN_NOTE = UNKNOWN_NOTE;
+  root.Afrihelp.agentStateSchema = agentStateSchema;
+  root.Afrihelp.intentSchema = intentSchema;
+  root.Afrihelp.AGENT_STATE_PREDICT = AGENT_STATE_PREDICT;
+  root.Afrihelp.INTENT_PREDICT = INTENT_PREDICT;
   root.Afrihelp.REPEAT_NGRAM_SIZE = REPEAT_NGRAM_SIZE;
   root.Afrihelp.REPEAT_NGRAM_THRESHOLD = REPEAT_NGRAM_THRESHOLD;
   root.Afrihelp.REPEAT_MIN_WORDS = REPEAT_MIN_WORDS;

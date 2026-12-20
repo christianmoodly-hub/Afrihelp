@@ -1,0 +1,12 @@
+{
+  "id": "20-finished-all-good",
+  "title": "Client says all good after anything-else",
+  "expected": "finished",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The mailbox password works now" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "No, all good, thank you" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "29-not-fixed-two-sentences",
+  "title": "Two-sentence not-fixed reply after DNS steps",
+  "expected": "not_fixed",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The website still does not load" },
+    { "from": "you", "text": "Please flush DNS, then open the site in a private window." },
+    { "from": "client", "text": "I flushed DNS. The site still fails in a private window." }
+  ]
+}
