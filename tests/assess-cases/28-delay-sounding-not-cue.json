@@ -1,0 +1,12 @@
+{
+  "id": "28-delay-sounding-not-cue",
+  "title": "A slow-sounding line that is not a delay cue",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Why is my internet slow?", "time": "12:00" },
+    { "from": "you", "text": "Slow speeds can happen when many devices share the line. Please test with one device.", "time": "12:01" }
+  ],
+  "expected": { "delay_cue": "missing", "solution": "met" }
+}

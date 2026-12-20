@@ -1,0 +1,12 @@
+{
+  "id": "27-goodbye-no-anything-else",
+  "title": "Goodbye without an anything-else question",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "That is all", "time": "11:00" },
+    { "from": "you", "text": "Thank you for contacting Afrihost. Have a lovely day.", "time": "11:01" }
+  ],
+  "expected": { "salutation": "met", "further_assistance": "missing" }
+}

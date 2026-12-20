@@ -1,0 +1,12 @@
+{
+  "id": "31-answer-misses-problem",
+  "title": "Answer that does not address the stated problem",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "I cannot log into ClientZone", "time": "15:00" },
+    { "from": "you", "text": "Our office hours are 8 to 5 on weekdays.", "time": "15:01" }
+  ],
+  "expected": { "solution": "missing" }
+}

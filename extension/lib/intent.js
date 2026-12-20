@@ -128,7 +128,8 @@
       return agentState === 'offered_more_help' ? 'finished' : 'thanks';
     }
     if (intent === 'thanks') {
-      if (agentState === 'gave_answer' || agentState === 'offered_more_help') return 'thanks';
+      if (agentState === 'offered_more_help') return 'finished';
+      if (agentState === 'gave_answer') return 'thanks';
       return DEFAULT_INTENT;
     }
     return DEFAULT_INTENT;

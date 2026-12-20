@@ -1,0 +1,12 @@
+{
+  "id": "29-apology-wrong-problem",
+  "title": "Apology that is not about this client's problem",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "My mailbox will not send", "time": "13:00" },
+    { "from": "you", "text": "Sorry for the wait on the previous chat. Which error do you see?", "time": "13:01" }
+  ],
+  "expected": { "empathy": "missing", "probing": "met" }
+}

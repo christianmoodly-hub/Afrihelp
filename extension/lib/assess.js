@@ -735,6 +735,8 @@
         reason: item.reason || '',
         note: item.note || '',
         snippet: item.snippet || '',
+        windowNote: item.windowNote || '',
+        considered: item.considered || '',
         overridden: false
       };
       if (!Object.prototype.hasOwnProperty.call(overrides, item.id)) return copy;
@@ -781,6 +783,36 @@
         };
       })
     };
+  }
+
+  function suggestionSummary(items, overrides) {
+    overrides = overrides || {};
+    var looks = 0;
+    var counted = 0;
+    var confirmed = 0;
+    (items || []).forEach(function (item) {
+      var meta = ITEM_META[item.id] || {};
+      if (item.verdict === 'na') return;
+      if (meta.judge === 'manual') return;
+      counted += 1;
+      var codeFact = meta.judge === 'code';
+      var agentYes = overrides[item.id] === true || overrides[item.id] === 'met';
+      if (codeFact) {
+        if (item.verdict === 'met' || agentYes) {
+          looks += 1;
+          confirmed += 1;
+        }
+        return;
+      }
+      if (item.verdict === 'met') looks += 1;
+      if (agentYes) confirmed += 1;
+    });
+    return { looks: looks, counted: counted, confirmed: confirmed };
+  }
+
+  function suggestionSummaryLine(summary) {
+    summary = summary || { looks: 0, counted: 0, confirmed: 0 };
+    return 'Looks like ' + summary.looks + ' of ' + summary.counted + '. You have confirmed ' + summary.confirmed + '.';
   }
 
   function simpleSummaryLine(summary) {
@@ -878,7 +910,8 @@
   }
 
   function windowNoteFor(id, count) {
-    if (id === 'further_assistance' || id === 'salutation' || id === 'first_contact_resolution') {
+    if (id === 'salutation') return 'Based on your last message.';
+    if (id === 'further_assistance' || id === 'first_contact_resolution') {
       return 'Based on your last ' + Math.min(3, count || 0) + ' messages.';
     }
     if (id === 'empathy') return 'Based on the first agent messages after the client stated the problem.';
@@ -915,6 +948,8 @@
     } else if (id === 'probing') {
       window = agents.slice(0, 5);
       client = problemClientLine(messages);
+    } else if (id === 'salutation') {
+      window = agents.slice(-1);
     } else {
       window = agents.slice(-CLOSING_EVIDENCE);
     }
@@ -936,16 +971,55 @@
   }
 
   var ITEM_QUESTIONS = {
-    empathy: 'Does any of these messages show understanding of the client\'s problem or feelings (for example an apology or sympathy)?',
-    delay_cue: 'Does any message tell the client the agent needs a moment, or will check something and come back?',
-    probing: 'Does any message ask the client a question to find out what is wrong (what they see, what they tried)?',
-    solution: 'Does any message give the client steps or information that deals with their problem?',
-    first_contact_resolution: 'Do these messages finish the client\'s request, or say what will happen next?',
-    further_assistance: 'Does any message ask the client whether they need anything else? A first greeting is not that question.',
-    salutation: 'Does any message say goodbye or end the chat politely? A greeting or asking how you can help is not a goodbye.',
-    validate_client_product: 'Does any message confirm which account or product the client is asking about?',
-    retention: 'Did the agent ask why the client wants to cancel or offer a way to keep the service?'
+    empathy: {
+      positive: 'Does any agent message show understanding of the client\'s problem or feelings?',
+      negative: 'Is it true that none of these messages show understanding of the client\'s problem or feelings?'
+    },
+    delay_cue: {
+      positive: 'Does any agent message tell the client the agent needs a moment before answering? A reply that already explains the problem or gives a step is not asking the client to wait.',
+      negative: 'Is it true that none of these messages tell the client the agent needs a moment before answering?'
+    },
+    probing: {
+      positive: 'Does any agent message ask the client what they can see, which lights or errors they have, when it started, or what they already tried?',
+      negative: 'Is it true that none of these messages ask the client what they can see, which lights or errors they have, when it started, or what they already tried?'
+    },
+    solution: {
+      positive: 'Does any agent message tell the client how to fix the problem, or explain what is causing it?',
+      negative: 'Is it true that none of these messages tell the client how to fix the problem, and none explain what is causing it?'
+    },
+    first_contact_resolution: {
+      positive: 'Do these messages finish the client\'s request, or say what will happen next?',
+      negative: 'Is it true that these messages do not finish the client\'s request and do not say what will happen next?'
+    },
+    further_assistance: {
+      positive: 'Does any agent message ask the client whether they need help with anything else? A greeting that offers help at the start is not that question.',
+      negative: 'Is it true that none of these messages ask the client whether they need help with anything else?'
+    },
+    salutation: {
+      positive: 'Is this last agent message a closing goodbye, said when the conversation is finished?',
+      negative: 'Is it true that this last agent message is not a closing goodbye?'
+    },
+    validate_client_product: {
+      positive: 'Does any agent message confirm which product or account this chat is about?',
+      negative: 'Is it true that none of these messages confirm which product or account this chat is about?'
+    },
+    retention: {
+      positive: 'Did the agent ask why the client wants to cancel or offer a way to keep the service?',
+      negative: 'Is it true that the agent did not ask why the client wants to cancel and did not offer a way to keep the service?'
+    }
   };
+
+  function consideredLine(window) {
+    return (window.messages || []).map(function (item) {
+      return clip(item.rawText || item.text, EVIDENCE_SHOW);
+    }).filter(Boolean).join(' / ');
+  }
+
+  function combinePolarity(positive, negative) {
+    if (positive === 'yes' && negative === 'no') return 'met';
+    if (positive === 'no' && negative === 'yes') return 'missing';
+    return 'unsure';
+  }
 
   function verdictFromAnswer(answer) {
     if (answer === 'yes') return 'met';
@@ -965,19 +1039,24 @@
         reason: '',
         note: 'No agent messages',
         windowNote: window.note,
+        considered: '',
         windowIds: window.ids,
         raw: '',
         parseError: ''
       };
     }
-    var prompt = [
-      ITEM_QUESTIONS[id] || 'Does any message meet this check?',
-      'Answer yes, no, or unclear.',
-      'Reply with JSON only: {"answer":"yes"}',
-      formatItemWindow(window)
-    ].join('\n');
-    var raw = '';
-    try {
+    var questions = ITEM_QUESTIONS[id] || {
+      positive: 'Does any message meet this check?',
+      negative: 'Is it true that none of these messages meet this check?'
+    };
+    var shown = formatItemWindow(window);
+    async function ask(question) {
+      var prompt = [
+        question,
+        'Answer yes, no, or unclear.',
+        'Reply with JSON only.',
+        shown
+      ].join('\n');
       var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
         temperature: 0,
         num_predict: ITEM_PREDICT,
@@ -985,21 +1064,29 @@
         stream: false,
         allowEmpty: true
       }), 'Answer with JSON only.', prompt);
-      raw = result && result.text;
-      var answer = parseAnswerJson(raw);
-      var verdict = verdictFromAnswer(answer);
+      return { answer: parseAnswerJson(result && result.text), raw: result && result.text, timings: result && result.timings || {} };
+    }
+    var raw = '';
+    try {
+      var positive = await ask(questions.positive);
+      var negative = await ask(questions.negative);
+      raw = 'pos ' + String(positive.raw || '') + ' | neg ' + String(negative.raw || '');
+      var verdict = combinePolarity(positive.answer, negative.answer);
       return {
         id: id,
         verdict: verdict,
         evidence: verdict === 'met' && id !== 'delay_cue' ? (window.ids[0] || '') : '',
-        reason: '',
+        reason: verdict === 'unsure' ? 'polarity-disagree' : '',
         note: window.note,
         windowNote: window.note,
+        considered: consideredLine(window),
         windowIds: window.ids,
         snippet: verdict === 'met' ? shortSnippet(window.messages) : '',
         raw: raw,
         parseError: '',
-        timings: result && result.timings || {}
+        positive: positive.answer,
+        negative: negative.answer,
+        timings: positive.timings || {}
       };
     } catch (error) {
       return {
@@ -1009,6 +1096,7 @@
         reason: 'parse-failed',
         note: window.note,
         windowNote: window.note,
+        considered: consideredLine(window),
         windowIds: window.ids,
         raw: raw,
         parseError: error && error.message ? error.message : 'parse-failed',
@@ -1126,6 +1214,7 @@
         note: item.note || '',
         snippet: item.snippet || '',
         windowNote: item.windowNote || '',
+        considered: item.considered || '',
         raw: item.raw || '',
         parseError: item.parseError || ''
       };
@@ -1192,6 +1281,9 @@
   root.Afrihelp.applyOverrides = applyOverrides;
   root.Afrihelp.summarizeScorecard = summarizeScorecard;
   root.Afrihelp.simpleSummaryLine = simpleSummaryLine;
+  root.Afrihelp.combinePolarity = combinePolarity;
+  root.Afrihelp.suggestionSummary = suggestionSummary;
+  root.Afrihelp.suggestionSummaryLine = suggestionSummaryLine;
   root.Afrihelp.seenLine = seenLine;
   root.Afrihelp.verifyMetEvidence = verifyMetEvidence;
   root.Afrihelp.clientWantsCancel = clientWantsCancel;

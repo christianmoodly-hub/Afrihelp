@@ -32,23 +32,25 @@ Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor c
 
 ## Model calls
 
-One small JSON call per language item, run one after another:
+Two small JSON calls per language item, with opposite polarity:
 
-- `temperature: 0`, `num_predict` ≈ 20
-- Schema: `{"answer":"yes"|"no"|"unclear"}`
-- yes → met, no → missing, unclear or parse failure → unsure
-- No message-number citation. The UI shows which messages were considered, for example “Based on your last 3 messages.”
+- Positive: “Does any of these messages …?”
+- Negative: “Is it true that none of these messages …?”
+- Agreeing answers become Looks met or Looks missing. Disagreement or unclear becomes Not sure.
+- The prompt does not include a yes-only JSON example. That example pushed the small model toward yes.
+- Salutation looks at the last agent message only. Further assistance uses the last 3.
+- The UI shows suggestions, not a bright green Met, until the agent confirms. The summary reads “Looks like 9 of 12. You have confirmed 4.”
 
 ## Validation (small-model guardrails)
 
-1. JSON must parse and contain only known ids for that group. One retry with a shorter prompt; then every item in the group becomes `unsure`.
-2. `met` requires `evidence` naming an existing agent message (`A1…An`). Otherwise → `unsure`.
-3. Each language `met` gets a follow-up verify call on the cited message only (`{"supports":true|false}`). `false` → `unsure`.
-4. Closing items are judged on the last 3 agent messages only.
-5. Items missing from the reply → `unsure`.
-6. UI shows the cited agent snippet (redacted, 80 characters) beside every `met`, plus a muted “Assessed N agent messages…” line.
-7. `unsure` is shown as “Not sure, check it yourself”.
-8. Agent overrides are stored as flags per chat only (`assessOverrides`), never message text.
+1. Each language item is two JSON calls. The answer must be `yes`, `no`, or `unclear`. A parse failure makes that item `unsure`.
+2. Looks met requires positive `yes` and negative `no`. Looks missing requires positive `no` and negative `yes`. Any other pair is Not sure.
+3. Code decides Mojo profile and the check-in timing. Account verified and the Mojo link can force Validate client and product to missing.
+4. Salutation is judged on the last agent message only. Further assistance and first-contact resolution use the last 3.
+5. UI shows Looks met, Looks missing, or Not sure in a muted style, with the window note and the agent messages considered. A confirmed tick is the agent’s own.
+6. `unsure` is shown as “Not sure”.
+7. Agent overrides are stored as flags per chat only (`assessOverrides`), never message text.
+8. The assess bench prints false greens: a model `met` where the case expected `missing` or `unsure`. Overall false-green rate above 10% is a fail.
 
 ## Closing flow after Check scorecard
 
@@ -75,7 +77,7 @@ Before drafting in `solving` / `verified` / `takeover` when the latest message i
 1. **Step A** on the agent’s last message plus the client’s reply: `{"agent_state":"..."}` with a JSON schema enum. If the agent is still working or asked the client something, the intent is `new_question` and step B is skipped.
 2. **Step B** (only after `gave_answer` or `offered_more_help`): `{"intent":"..."}` with a JSON schema enum.
 
-Intent classes are `new_question`, `thanks`, and `finished`. `thanks` uses the anything-else template only after `gave_answer` or `offered_more_help`. Sign-off happens only when step A is `offered_more_help` and step B is `finished`. If step B says finished after an answer, the draft asks if there is anything else. If both attempts fail to parse, the result is unknown: no sign-off, no anything-else template, and the UI says “Could not tell what the client meant, use the buttons”.
+Intent classes are `new_question`, `thanks`, and `finished`. `thanks` uses the anything-else template after `gave_answer`. If step A is `offered_more_help` and step B is `thanks` or `finished`, the draft signs off. If step B says finished after an answer, the draft asks if there is anything else. If both attempts fail to parse, the result is unknown: no sign-off, no anything-else template, and the UI says “Could not tell what the client meant, use the buttons”.
 
 Structured outputs need Ollama **0.5.0** or newer. Older Ollama falls back to `format: "json"`. Token caps: step A 40, step B 40, scorecard verify 30. The retry uses only the last agent message and client reply (200 characters each) plus the allowed values.
 

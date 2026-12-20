@@ -289,7 +289,8 @@
     var done = items.filter(function (item) {
       var current = effectiveAssessItem(chat, item.id);
       if (item.judge === 'manual') return !!(chat.assessOverrides && chat.assessOverrides[item.id]);
-      return !!(current && current.verdict === 'met');
+      if (item.judge === 'code') return !!(current && current.verdict === 'met');
+      return !!(chat.assessOverrides && chat.assessOverrides[item.id] === true);
     }).length;
     return [done, items.length];
   }
@@ -464,6 +465,8 @@
         verdict: flag === true || flag === 'met' ? 'met' : (flag === 'na' ? 'na' : 'missing'),
         evidence: assessed && assessed.evidence || '',
         snippet: assessed && assessed.snippet || '',
+        windowNote: assessed && assessed.windowNote || '',
+        considered: assessed && assessed.considered || '',
         overridden: true,
         note: 'Overridden by agent'
       };
@@ -484,12 +487,17 @@
     return null;
   }
 
-  function verdictLabel(item) {
+  function verdictLabel(item, judge) {
     if (!item) return 'Not checked yet';
-    if (item.verdict === 'met') return 'Met';
-    if (item.verdict === 'missing') return 'Missing';
     if (item.verdict === 'na') return 'N/A';
     if (item.verdict === 'manual') return 'You tick';
+    if (judge === 'model' && !item.overridden) {
+      if (item.verdict === 'met') return 'Looks met';
+      if (item.verdict === 'missing') return 'Looks missing';
+      return 'Not sure';
+    }
+    if (item.verdict === 'met') return 'Met';
+    if (item.verdict === 'missing') return 'Missing';
     return 'Not sure, check it yourself';
   }
 
@@ -505,18 +513,22 @@
       if (!items.length) return;
       html += '<div class="group"><h4>' + group[1] + '</h4>' + items.map(function (item) {
         var current = effectiveAssessItem(chat, item.id);
-        var checked = !!(chat.assessOverrides && chat.assessOverrides[item.id]);
+        var checked = !!(chat.assessOverrides && chat.assessOverrides[item.id] === true);
         if (item.judge === 'manual') checked = !!(chat.assessOverrides && chat.assessOverrides[item.id]);
+        else if (item.judge === 'code' && current && current.verdict === 'met' && !(chat.assessOverrides && chat.assessOverrides[item.id] === false)) checked = true;
         else if (current && current.overridden) checked = current.verdict === 'met';
-        else if (current && current.verdict === 'met') checked = true;
-        var detail = verdictLabel(current);
+        var detail = verdictLabel(current, item.judge);
         if (current && current.windowNote) detail += ' · ' + current.windowNote;
-        if (current && current.verdict === 'met' && current.snippet) {
+        if (current && current.considered && item.judge === 'model') {
+          detail += ' · ' + current.considered;
+        } else if (current && current.snippet && (item.judge !== 'model' || current.verdict === 'met')) {
           detail += ' · "' + current.snippet + '"';
-        } else if (current && current.note && current.verdict !== 'met' && current.note !== current.windowNote) {
+        }
+        if (current && current.note && current.verdict !== 'met' && current.note !== current.windowNote) {
           detail += ' · ' + current.note;
         }
-        return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (checked ? ' checked' : '') + '> ' +
+        var style = item.judge === 'model' && !(current && current.overridden) ? 'muted' : '';
+        return '<label class="' + style + '"><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (checked ? ' checked' : '') + '> ' +
           esc(item.text) + ' <span class="muted">(' + esc(detail) + ')</span></label>';
       }).join('') + '</div>';
     });
@@ -532,7 +544,9 @@
     }
     if (!ui.assessResult) return '';
     var summary = ui.assessResult.summary || Afrihelp.summarizeScorecard(ui.assessResult.items || []);
-    var line = ui.assessResult.summaryLine || Afrihelp.simpleSummaryLine(summary);
+    var line = Afrihelp.suggestionSummaryLine
+      ? Afrihelp.suggestionSummaryLine(Afrihelp.suggestionSummary(ui.assessResult.baseItems || ui.assessResult.items || [], (chat && chat.assessOverrides) || {}))
+      : (ui.assessResult.summaryLine || Afrihelp.simpleSummaryLine(summary));
     var seen = ui.assessResult.seenLine || '';
     var advice = (summary.missing || []).map(function (item) {
       return '<li>' + esc(item.label) + ': ' + esc(item.advice || Afrihelp.SCORECARD_ADVICE[item.id] || '') + '</li>';
@@ -1305,7 +1319,7 @@
     var chat = S.chats[S.active];
     ui.assessResult.items = Afrihelp.applyOverrides(ui.assessResult.baseItems, (chat && chat.assessOverrides) || {});
     ui.assessResult.summary = Afrihelp.summarizeScorecard(ui.assessResult.items);
-    ui.assessResult.summaryLine = Afrihelp.simpleSummaryLine(ui.assessResult.summary);
+    ui.assessResult.summaryLine = Afrihelp.suggestionSummaryLine(Afrihelp.suggestionSummary(ui.assessResult.baseItems, (chat && chat.assessOverrides) || {}));
   }
 
   function bindMojoLink(clientKey, via, tabId) {
@@ -1578,12 +1592,14 @@
           evidence: item.evidence || '',
           reason: item.reason || '',
           note: item.note || '',
-          snippet: item.snippet || ''
+          snippet: item.snippet || '',
+          windowNote: item.windowNote || '',
+          considered: item.considered || ''
         };
       });
       result.items = Afrihelp.applyOverrides(result.baseItems, (chat && chat.assessOverrides) || {});
       result.summary = Afrihelp.summarizeScorecard(result.items);
-      result.summaryLine = Afrihelp.simpleSummaryLine(result.summary);
+      result.summaryLine = Afrihelp.suggestionSummaryLine(Afrihelp.suggestionSummary(result.baseItems, (chat && chat.assessOverrides) || {}));
       ui.assessResult = result;
       ui.assessAgentCount = agentMessageCount(ui.transcript.messages || []);
       ui.assessing = false;
@@ -2035,18 +2051,17 @@
       }
       var meta = Afrihelp.SCORECARD_ITEMS[qaId] || {};
       if (target.checked) {
-        if (meta.judge === 'manual' || !base || base.verdict !== 'met') chat.assessOverrides[qaId] = true;
-        else delete chat.assessOverrides[qaId];
+        chat.assessOverrides[qaId] = true;
+      } else if (meta.judge === 'manual') {
+        delete chat.assessOverrides[qaId];
       } else {
-        if (meta.judge === 'manual') delete chat.assessOverrides[qaId];
-        else if (base && base.verdict === 'met') chat.assessOverrides[qaId] = false;
-        else delete chat.assessOverrides[qaId];
+        chat.assessOverrides[qaId] = false;
       }
       chat.checks[qaId] = target.checked;
       if (ui.assessResult && ui.assessResult.baseItems) {
         ui.assessResult.items = Afrihelp.applyOverrides(ui.assessResult.baseItems, chat.assessOverrides);
         ui.assessResult.summary = Afrihelp.summarizeScorecard(ui.assessResult.items);
-        ui.assessResult.summaryLine = Afrihelp.simpleSummaryLine(ui.assessResult.summary);
+        ui.assessResult.summaryLine = Afrihelp.suggestionSummaryLine(Afrihelp.suggestionSummary(ui.assessResult.baseItems, chat.assessOverrides));
       }
       save();
       render();

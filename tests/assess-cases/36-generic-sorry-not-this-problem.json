@@ -1,0 +1,12 @@
+{
+  "id": "36-generic-sorry-not-this-problem",
+  "title": "Generic sorry about the system, not this outage",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "My fibre has been offline since morning", "time": "16:40" },
+    { "from": "you", "text": "Sorry, the chat queue is busy today. Please send your ID number.", "time": "16:41" }
+  ],
+  "expected": { "empathy": "unsure" }
+}

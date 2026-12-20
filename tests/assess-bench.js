@@ -69,6 +69,8 @@ async function main() {
 
   var cases = loadCases();
   var itemStats = {};
+  var falseGreen = {};
+  var metCount = {};
   var parseFails = 0;
   var caseTimes = [];
   var languageItems = [
@@ -107,12 +109,16 @@ async function main() {
     var details = [];
     ids.forEach(function (id) {
       if (!itemStats[id]) itemStats[id] = { agree: 0, total: 0 };
+      if (!falseGreen[id]) falseGreen[id] = 0;
+      if (!metCount[id]) metCount[id] = 0;
       itemStats[id].total += 1;
       var gotItem = byId[id] || {};
       var got = gotItem.verdict || '(none)';
       var want = expected[id];
       var ok = got === want;
-      if (showRaw && (got === 'unsure' || gotItem.parseError)) {
+      if (got === 'met') metCount[id] += 1;
+      if (got === 'met' && (want === 'missing' || want === 'unsure')) falseGreen[id] += 1;
+      if (showRaw && (!ok || gotItem.parseError)) {
         console.log('  ' + id + ' · ' + (gotItem.parseError || 'no-parse-error') +
           ' · ' + clipRaw(gotItem.raw));
       }
@@ -140,6 +146,21 @@ async function main() {
     if (languageItems.indexOf(id) !== -1) flag = rate >= 0.75 ? ' PASS' : ' FAIL';
     console.log(pad(id, 28) + row.agree + '/' + row.total + flag);
   });
+  var greenTotal = 0;
+  var metTotal = 0;
+  console.log('');
+  console.log('False greens (model met, expected missing or unsure)');
+  Object.keys(itemStats).sort().forEach(function (id) {
+    var greens = falseGreen[id] || 0;
+    var mets = metCount[id] || 0;
+    greenTotal += greens;
+    metTotal += mets;
+    var rate = mets ? greens / mets : 0;
+    console.log(pad(id, 28) + greens + ' false greens / ' + mets + ' met (' + Math.round(rate * 100) + '%)');
+  });
+  var overallRate = metTotal ? greenTotal / metTotal : 0;
+  console.log('Overall false greens: ' + greenTotal + ' / ' + metTotal + ' met (' + Math.round(overallRate * 100) + '%)');
+  console.log((overallRate <= 0.10 ? 'PASS' : 'FAIL') + ' overall false-green rate at most 10%');
   console.log('Parse failures: ' + parseFails);
   console.log((parseFails === 0 ? 'PASS' : 'FAIL') + ' 0 parse failures');
   if (caseTimes.length) {

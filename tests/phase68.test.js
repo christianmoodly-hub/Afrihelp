@@ -16,6 +16,7 @@ const Afrihelp = loadAfrihelp([
 test('finished after an answer becomes thanks, not sign-off', function () {
   assert.equal(Afrihelp.gatedIntent('gave_answer', 'finished'), 'thanks');
   assert.equal(Afrihelp.gatedIntent('offered_more_help', 'finished'), 'finished');
+  assert.equal(Afrihelp.gatedIntent('offered_more_help', 'thanks'), 'finished');
   assert.equal(Afrihelp.gatedIntent('still_working', 'finished'), 'new_question');
   assert.equal(Afrihelp.draftStageForIntent('thanks'), 'anything-else');
   assert.equal(Afrihelp.draftStageForIntent('finished'), 'sign-off');
@@ -38,7 +39,7 @@ test('answer parser maps yes no and unclear', function () {
   assert.equal(Afrihelp.parseAnswerJson('{"answer":"unclear"}'), 'unclear');
 });
 
-test('closing windows use the last 3 agent messages', function () {
+test('salutation window uses the last agent message only', function () {
   const window = Afrihelp.itemWindow('salutation', [
     { from: 'client', text: 'Hi' },
     { from: 'you', text: 'Hello, how can I help?' },
@@ -46,6 +47,13 @@ test('closing windows use the last 3 agent messages', function () {
     { from: 'you', text: 'The line is restored' },
     { from: 'you', text: 'Is there anything else I can help with today?' }
   ]);
-  assert.equal(window.messages.length, 3);
-  assert.match(window.note, /last 3 messages/);
+  assert.equal(window.messages.length, 1);
+  assert.match(window.note, /last message/);
+});
+
+test('opposite polarity answers must agree before a model item looks met', function () {
+  assert.equal(Afrihelp.combinePolarity('yes', 'no'), 'met');
+  assert.equal(Afrihelp.combinePolarity('no', 'yes'), 'missing');
+  assert.equal(Afrihelp.combinePolarity('yes', 'yes'), 'unsure');
+  assert.equal(Afrihelp.combinePolarity('yes', 'unclear'), 'unsure');
 });
