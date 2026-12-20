@@ -5,8 +5,18 @@
   "expectedAgentState": "still_working",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "The mailbox password reset email never arrived" },
-    { "from": "you", "text": "Thank you. I'm checking the mailbox on my side now." },
-    { "from": "client", "text": "Thanks" }
-  ]
+    {
+      "from": "client",
+      "text": "The mailbox password reset email never arrived"
+    },
+    {
+      "from": "you",
+      "text": "Thank you. I'm checking the mailbox on my side now."
+    },
+    {
+      "from": "client",
+      "text": "Thanks"
+    }
+  ],
+  "expectedStage": "solving"
 }

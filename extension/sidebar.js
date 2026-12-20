@@ -510,9 +510,10 @@
         else if (current && current.overridden) checked = current.verdict === 'met';
         else if (current && current.verdict === 'met') checked = true;
         var detail = verdictLabel(current);
+        if (current && current.windowNote) detail += ' · ' + current.windowNote;
         if (current && current.verdict === 'met' && current.snippet) {
           detail += ' · "' + current.snippet + '"';
-        } else if (current && current.note && current.verdict !== 'met') {
+        } else if (current && current.note && current.verdict !== 'met' && current.note !== current.windowNote) {
           detail += ' · ' + current.note;
         }
         return '<label><input type="checkbox" data-act="qa" data-id="' + item.id + '"' + (checked ? ' checked' : '') + '> ' +

@@ -1,0 +1,13 @@
+{
+  "id": "35-ack-id-sure",
+  "title": "Sure after an ID request",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "asked_client_something",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "My invoice looks wrong" },
+    { "from": "you", "text": "Please send your ID number so I can verify the account." },
+    { "from": "client", "text": "Sure" }
+  ]
+}

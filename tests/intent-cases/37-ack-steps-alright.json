@@ -1,0 +1,13 @@
+{
+  "id": "37-ack-steps-alright",
+  "title": "Alright after the agent gave mailbox steps",
+  "expected": "thanks",
+  "expectedStage": "anything-else",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "How do I open webmail?" },
+    { "from": "you", "text": "Go to mail.afrihost.com and sign in with your full email address and password." },
+    { "from": "client", "text": "Alright" }
+  ]
+}

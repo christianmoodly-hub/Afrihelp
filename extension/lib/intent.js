@@ -1,7 +1,7 @@
 (function (root) {
   root.Afrihelp = root.Afrihelp || {};
 
-  var INTENTS = ['new_question', 'not_fixed', 'thanks', 'finished'];
+  var INTENTS = ['new_question', 'thanks', 'finished'];
   var AGENT_STATES = ['still_working', 'asked_client_something', 'gave_answer', 'offered_more_help'];
   var INTENT_CAP = 600;
   var INTENT_PREDICT = 40;
@@ -12,14 +12,12 @@
   var CONNECTIVITY = ['fibre', 'fiber', 'dsl', 'lte', 'airmobile', 'voip', 'wireless', 'fixed wireless'];
   var OVERRIDE_LABELS = {
     new_question: 'still solving',
-    not_fixed: 'still solving',
     thanks: 'ask anything else',
     finished: 'sign off'
   };
 
   var INTENT_LABELS = {
     new_question: 'asking something new',
-    not_fixed: 'saying it is not fixed',
     thanks: 'thanking you',
     finished: 'finished'
   };
@@ -90,6 +88,7 @@
   function normaliseIntentOverride(raw) {
     if (!raw || typeof raw !== 'object') return null;
     var intent = String(raw.intent || '').toLowerCase().trim();
+    if (intent === 'not_fixed') intent = 'new_question';
     if (INTENTS.indexOf(intent) === -1) return null;
     var marked = Number(raw.atClientCount);
     if (!isFinite(marked)) return null;
@@ -110,7 +109,29 @@
   }
 
   function problemHandled(agentState) {
-    return agentState === 'gave_answer' || agentState === 'offered_more_help';
+    return agentState === 'offered_more_help';
+  }
+
+  function draftStageForIntent(intent) {
+    if (intent === 'thanks') return 'anything-else';
+    if (intent === 'finished') return 'sign-off';
+    return 'solving';
+  }
+
+  // Sign-off only after anything-else. A finished reply after an answer becomes thanks.
+  function gatedIntent(agentState, stepBIntent) {
+    if (agentState === 'still_working' || agentState === 'asked_client_something') {
+      return DEFAULT_INTENT;
+    }
+    var intent = stepBIntent || DEFAULT_INTENT;
+    if (intent === 'finished') {
+      return agentState === 'offered_more_help' ? 'finished' : 'thanks';
+    }
+    if (intent === 'thanks') {
+      if (agentState === 'gave_answer' || agentState === 'offered_more_help') return 'thanks';
+      return DEFAULT_INTENT;
+    }
+    return DEFAULT_INTENT;
   }
 
   function nextStageRelock(state, stage, fromReplyAgain) {
@@ -195,12 +216,11 @@
   function intentPrompt(chatBlock) {
     return [
       'Classify the client\'s latest reply in this WhatsApp support chat.',
-      'Reply with JSON only: {"intent":"new_question|not_fixed|thanks|finished"}',
+      'Reply with JSON only: {"intent":"<one allowed value>"}',
       'Meanings:',
-      '- new_question: the client asks something new or adds a new problem.',
-      '- not_fixed: the client says the steps did not work or they are confused.',
+      '- new_question: the client asks something new, adds a problem, or says the earlier steps did not work.',
       '- thanks: the client acknowledges or thanks, and it is not clear whether they are done.',
-      '- finished: the client says they need nothing more or says goodbye. Also use finished when the agent already asked if there is anything else and the client answers that they are done.',
+      '- finished: the client says they need nothing more or says goodbye. Use finished only when the agent already asked if there is anything else.',
       'Chat:',
       chatBlock
     ].join('\n');
@@ -276,7 +296,7 @@
   function intentRetryPrompt(messages) {
     return [
       formatRetryTurn(messages),
-      'Allowed intent values: new_question, not_fixed, thanks, finished.'
+      'Allowed intent values: new_question, thanks, finished.'
     ].join('\n');
   }
 
@@ -448,12 +468,10 @@
         firstParseError: stepB.firstParseError
       };
     }
-    var intent = stepB.intent;
-    if (intent === 'finished' && !problemHandled(agentState)) {
-      intent = DEFAULT_INTENT;
-    }
+    var intent = gatedIntent(agentState, stepB.intent);
     return {
       intent: intent,
+      stepBIntent: stepB.intent,
       skipped: false,
       agentState: agentState,
       ranStepB: true,
@@ -593,6 +611,8 @@
   root.Afrihelp.activeIntentOverride = activeIntentOverride;
   root.Afrihelp.overrideNote = overrideNote;
   root.Afrihelp.problemHandled = problemHandled;
+  root.Afrihelp.gatedIntent = gatedIntent;
+  root.Afrihelp.draftStageForIntent = draftStageForIntent;
   root.Afrihelp.nextStageRelock = nextStageRelock;
   root.Afrihelp.parseAgentStateJson = parseAgentStateJson;
   root.Afrihelp.formatAgentStateTurn = formatAgentStateTurn;

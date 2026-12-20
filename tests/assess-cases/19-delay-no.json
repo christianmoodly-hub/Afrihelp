@@ -1,0 +1,15 @@
+{
+  "id": "19-delay-no",
+  "title": "Agent never cues a delay",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "How do I change my Wi-Fi name?", "time": "12:00" },
+    { "from": "you", "text": "Open the router page, choose Wireless, then save the new name.", "time": "12:01" }
+  ],
+  "expected": {
+    "delay_cue": "missing",
+    "periodic_check_in": "na"
+  }
+}

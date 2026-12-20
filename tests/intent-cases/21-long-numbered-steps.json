@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "How do I set up the new fibre router?" },
-    { "from": "you", "text": "Please follow these steps:\n1. Plug the fibre cable into the ONT.\n2. Connect the router WAN port to the ONT.\n3. Power on the ONT, then the router.\n4. Wait until the PON light stays solid.\n5. Connect to the Wi-Fi name on the sticker.\n6. Open a browser and sign in with the default details on the sticker.\n7. Change the Wi-Fi password.\n8. Tell me if the internet light is green." },
-    { "from": "client", "text": "Thank you" }
-  ]
+    {
+      "from": "client",
+      "text": "How do I set up the new fibre router?"
+    },
+    {
+      "from": "you",
+      "text": "Please follow these steps:\n1. Plug the fibre cable into the ONT.\n2. Connect the router WAN port to the ONT.\n3. Power on the ONT, then the router.\n4. Wait until the PON light stays solid.\n5. Connect to the Wi-Fi name on the sticker.\n6. Open a browser and sign in with the default details on the sticker.\n7. Change the Wi-Fi password.\n8. Tell me if the internet light is green."
+    },
+    {
+      "from": "client",
+      "text": "Thank you"
+    }
+  ],
+  "expectedStage": "anything-else"
 }

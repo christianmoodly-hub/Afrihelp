@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "Mailbox sending failed" },
-    { "from": "you", "text": "Please set SMTP to mail.afrihost.com on port 587 and try again." },
-    { "from": "client", "text": "Thanks so much" }
-  ]
+    {
+      "from": "client",
+      "text": "Mailbox sending failed"
+    },
+    {
+      "from": "you",
+      "text": "Please set SMTP to mail.afrihost.com on port 587 and try again."
+    },
+    {
+      "from": "client",
+      "text": "Thanks so much"
+    }
+  ],
+  "expectedStage": "anything-else"
 }

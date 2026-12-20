@@ -1,0 +1,13 @@
+{
+  "id": "31-ack-holding-alright-2",
+  "title": "Alright after a second holding confirmation",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "Please help with my debit order date" },
+    { "from": "you", "text": "Please allow me a moment while I check the debit order on the account." },
+    { "from": "client", "text": "Alright" }
+  ]
+}

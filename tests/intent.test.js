@@ -46,11 +46,11 @@ const thankYouChat = [
   { from: 'client', text: 'Thank you' }
 ];
 
-test('parseIntentJson accepts the four intents', function () {
+test('parseIntentJson accepts the three intents', function () {
   assert.equal(Afrihelp.parseIntentJson('{"intent":"thanks"}'), 'thanks');
   assert.equal(Afrihelp.parseIntentJson('{"intent":"finished"}'), 'finished');
-  assert.equal(Afrihelp.parseIntentJson('{"intent":"not_fixed"}'), 'not_fixed');
   assert.equal(Afrihelp.parseIntentJson('{"intent":"new_question"}'), 'new_question');
+  assert.throws(function () { Afrihelp.parseIntentJson('{"intent":"not_fixed"}'); });
 });
 
 test('invalid intent JSON twice falls back to new_question', async function () {
@@ -165,7 +165,7 @@ test('finished routes to signoff template', async function () {
   assert.match(result.draft, /thank you|take care|good day/i);
 });
 
-test('new_question and not_fixed stay in solving', async function () {
+test('new_question stays in solving and the prompt covers failed steps', async function () {
   async function run(intent) {
     const api = loadAfrihelp([
       'extension/lib/redact.js',
@@ -177,9 +177,7 @@ test('new_question and not_fixed stay in solving', async function () {
       'extension/lib/intent.js'
     ]);
     const queue = [
-      { text: intent === 'not_fixed'
-        ? 'What happened when you opened Usage, and which screen are you on now?'
-        : 'Which month of usage do you need to check?', timings: {} }
+      { text: 'Which month of usage do you need to check?', timings: {} }
     ];
     api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: intent, queue: queue });
     api.retrieve = function () {
@@ -203,7 +201,7 @@ test('new_question and not_fixed stay in solving', async function () {
       messages: [
         { from: 'client', text: 'How do I check data usage?' },
         { from: 'you', text: dataUsageSteps },
-        { from: 'client', text: intent === 'not_fixed' ? 'That did not work' : 'Also how do I see last month?' }
+        { from: 'client', text: 'Also how do I see last month?' }
       ],
       verified: true,
       model: 'llama3.2',
@@ -216,11 +214,7 @@ test('new_question and not_fixed stay in solving', async function () {
   assert.equal(fresh.replyIntent, 'new_question');
   assert.equal(fresh.stage, 'solving');
   assert.equal(fresh.route, 'model');
-
-  const stuck = await run('not_fixed');
-  assert.equal(stuck.replyIntent, 'not_fixed');
-  assert.equal(stuck.stage, 'solving');
-  assert.match(stuck.prompt, /did not work|smaller next step|Do not repeat the same steps/i);
+  assert.match(fresh.prompt, /If the client says the steps did not work/i);
 });
 
 test('repeat guard uses 4-grams: short follow-ups are not repeats, copied steps are', function () {
@@ -319,7 +313,7 @@ test('not_fixed repeat fallback is clarifying, never anything-else', async funct
     { text: longSteps, timings: {} },
     { text: longSteps, timings: {} }
   ];
-  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'not_fixed', queue: queue });
+  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'new_question', queue: queue });
   api.retrieve = function () {
     return [{ title: 'Usage', url: 'https://help.afrihost.com/example', score: 12, text: longSteps }];
   };
@@ -340,7 +334,7 @@ test('not_fixed repeat fallback is clarifying, never anything-else', async funct
     model: 'llama3.2',
     product: 'Fibre'
   });
-  assert.equal(result.replyIntent, 'not_fixed');
+  assert.equal(result.replyIntent, 'new_question');
   assert.equal(result.repeatGuard, 'triggered');
   assert.doesNotMatch(result.draft, /anything else/i);
   assert.match(result.draft, /step that (failed|did not work)|which step failed/i);

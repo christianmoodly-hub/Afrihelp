@@ -1,0 +1,13 @@
+{
+  "id": "36-ack-steps-okay-thanks",
+  "title": "Okay thanks after real troubleshooting steps",
+  "expected": "thanks",
+  "expectedStage": "anything-else",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "How do I see my remaining data?" },
+    { "from": "you", "text": "Open ClientZone, select your package, open Usage, then check the remaining data figure." },
+    { "from": "client", "text": "Okay thanks" }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "32-ack-holding-ok",
+  "title": "Ok while the agent is checking the line",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "The fibre light is red" },
+    { "from": "you", "text": "Please bear with me while I check the line status." },
+    { "from": "client", "text": "Ok" }
+  ]
+}

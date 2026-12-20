@@ -56,7 +56,7 @@
     if (override) {
       closing = false;
       signoff = false;
-      if (override.intent === 'new_question' || override.intent === 'not_fixed') {
+      if (override.intent === 'new_question') {
         clearedClosing = true;
       }
     }
@@ -139,7 +139,7 @@
         });
       } else if (replyIntent) {
         analysis.replyIntent = replyIntent;
-        if (clearedClosing && (replyIntent === 'new_question' || replyIntent === 'not_fixed')) {
+        if (clearedClosing && replyIntent === 'new_question') {
           stageNote = 'Solving (new question after closing)';
         }
       }
@@ -259,8 +259,7 @@
             draft = Afrihelp.finalDraft(built.stage, rawDraft, filterMeta);
             filterFallback = !!filterMeta.filterFallback;
             if (Afrihelp.isRepeatDraft(draft, message.messages || [])) {
-              var useClarify = replyIntent === 'not_fixed' ||
-                replyIntent === 'new_question' ||
+              var useClarify = replyIntent === 'new_question' ||
                 ((replyIntent == null || replyIntent === '') &&
                   (built.stage === 'solving' || built.stage === 'takeover'));
               if (useClarify) {

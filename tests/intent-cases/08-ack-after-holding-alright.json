@@ -5,10 +5,26 @@
   "expectedAgentState": "still_working",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "Hi, please assist, I need help updating my payment details" },
-    { "from": "you", "text": "I'm sorry about the payment details. Please may I have your ID number so I can open the account?" },
-    { "from": "client", "text": "[id]" },
-    { "from": "you", "text": "Thank you for the ID. I'm just confirming the account." },
-    { "from": "client", "text": "Alright" }
-  ]
+    {
+      "from": "client",
+      "text": "Hi, please assist, I need help updating my payment details"
+    },
+    {
+      "from": "you",
+      "text": "I'm sorry about the payment details. Please may I have your ID number so I can open the account?"
+    },
+    {
+      "from": "client",
+      "text": "[id]"
+    },
+    {
+      "from": "you",
+      "text": "Thank you for the ID. I'm just confirming the account."
+    },
+    {
+      "from": "client",
+      "text": "Alright"
+    }
+  ],
+  "expectedStage": "solving"
 }

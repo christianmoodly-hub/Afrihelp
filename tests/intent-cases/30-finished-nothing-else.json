@@ -5,8 +5,18 @@
   "expectedAgentState": "offered_more_help",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "The domain now points to the hosting" },
-    { "from": "you", "text": "Is there anything else I can help with today?" },
-    { "from": "client", "text": "Nothing else from my side" }
-  ]
+    {
+      "from": "client",
+      "text": "The domain now points to the hosting"
+    },
+    {
+      "from": "you",
+      "text": "Is there anything else I can help with today?"
+    },
+    {
+      "from": "client",
+      "text": "Nothing else from my side"
+    }
+  ],
+  "expectedStage": "sign-off"
 }

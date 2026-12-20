@@ -20,8 +20,8 @@ const fixtures = fs.readdirSync(casesDir)
     return JSON.parse(fs.readFileSync(path.join(casesDir, name), 'utf8'));
   });
 
-test('assess-cases folder has at least 12 invented chats', function () {
-  assert.ok(fixtures.length >= 12);
+test('assess-cases folder has at least 24 invented chats', function () {
+  assert.ok(fixtures.length >= 24);
 });
 
 test('code-decided expectations hold on assess-cases without calling the model', function () {

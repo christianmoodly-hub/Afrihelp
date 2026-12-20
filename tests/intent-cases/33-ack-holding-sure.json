@@ -1,0 +1,13 @@
+{
+  "id": "33-ack-holding-sure",
+  "title": "Sure while the agent is still verifying",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "I cannot log into ClientZone" },
+    { "from": "you", "text": "I'm just confirming the account details now." },
+    { "from": "client", "text": "Sure" }
+  ]
+}

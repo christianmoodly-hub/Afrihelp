@@ -29,6 +29,16 @@ function argValue(flag) {
   return '';
 }
 
+function hasFlag(flag) {
+  return process.argv.slice(2).indexOf(flag) !== -1;
+}
+
+function clipRaw(text) {
+  var raw = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (raw.length > 200) return raw.slice(0, 200);
+  return raw;
+}
+
 function pad(value, width) {
   var text = String(value == null ? '' : value);
   while (text.length < width) text += ' ';
@@ -37,6 +47,7 @@ function pad(value, width) {
 
 async function main() {
   var model = argValue('--model') || 'llama3.2';
+  var showRaw = hasFlag('--raw');
   if (!Afrihelp.isLocalModel(model)) {
     console.error(Afrihelp.CLOUD_REFUSAL);
     process.exit(2);
@@ -58,7 +69,12 @@ async function main() {
 
   var cases = loadCases();
   var itemStats = {};
-  var groupMs = { opening: [], troubleshooting: [], closing: [] };
+  var parseFails = 0;
+  var caseTimes = [];
+  var languageItems = [
+    'empathy', 'delay_cue', 'probing', 'solution', 'first_contact_resolution',
+    'further_assistance', 'salutation', 'validate_client_product', 'retention'
+  ];
 
   console.log('Assess bench · model ' + model + ' · ' + cases.length + ' cases');
   console.log('');
@@ -78,12 +94,11 @@ async function main() {
       mojoLinkStatus: fixture.mojoLink ? 'matched' : ''
     });
     var elapsed = Date.now() - started;
+    caseTimes.push(elapsed);
     var byId = {};
-    (result.items || []).forEach(function (item) { byId[item.id] = item.verdict; });
-
-    ['opening', 'troubleshooting', 'closing'].forEach(function (group) {
-      var timings = result.groupTimings && result.groupTimings[group];
-      if (timings && timings.total_seconds != null) groupMs[group].push(Number(timings.total_seconds) || 0);
+    (result.items || []).forEach(function (item) {
+      byId[item.id] = item;
+      if (item.parseError) parseFails += 1;
     });
 
     var expected = fixture.expected || {};
@@ -93,9 +108,14 @@ async function main() {
     ids.forEach(function (id) {
       if (!itemStats[id]) itemStats[id] = { agree: 0, total: 0 };
       itemStats[id].total += 1;
-      var got = byId[id] || '(none)';
+      var gotItem = byId[id] || {};
+      var got = gotItem.verdict || '(none)';
       var want = expected[id];
       var ok = got === want;
+      if (showRaw && (got === 'unsure' || gotItem.parseError)) {
+        console.log('  ' + id + ' · ' + (gotItem.parseError || 'no-parse-error') +
+          ' · ' + clipRaw(gotItem.raw));
+      }
       if (ok) {
         itemStats[id].agree += 1;
         agrees += 1;
@@ -115,20 +135,19 @@ async function main() {
   console.log('Agreement by item');
   Object.keys(itemStats).sort().forEach(function (id) {
     var row = itemStats[id];
-    console.log(pad(id, 28) + row.agree + '/' + row.total);
+    var rate = row.total ? row.agree / row.total : 0;
+    var flag = '';
+    if (languageItems.indexOf(id) !== -1) flag = rate >= 0.75 ? ' PASS' : ' FAIL';
+    console.log(pad(id, 28) + row.agree + '/' + row.total + flag);
   });
-
-  console.log('');
-  console.log('Group timing (Ollama total_seconds averages when present)');
-  Object.keys(groupMs).forEach(function (group) {
-    var list = groupMs[group];
-    if (!list.length) {
-      console.log(pad(group, 20) + 'n/a');
-      return;
-    }
-    var avg = list.reduce(function (sum, value) { return sum + value; }, 0) / list.length;
-    console.log(pad(group, 20) + avg.toFixed(2) + 's avg over ' + list.length + ' timed calls');
-  });
+  console.log('Parse failures: ' + parseFails);
+  console.log((parseFails === 0 ? 'PASS' : 'FAIL') + ' 0 parse failures');
+  if (caseTimes.length) {
+    var avg = caseTimes.reduce(function (sum, value) { return sum + value; }, 0) / caseTimes.length;
+    var max = Math.max.apply(null, caseTimes);
+    console.log('Scorecard time avg ' + Math.round(avg) + 'ms, max ' + max + 'ms');
+    console.log((max <= 40000 ? 'PASS' : 'FAIL') + ' each scorecard under 40s');
+  }
 }
 
 main().catch(function (error) {
