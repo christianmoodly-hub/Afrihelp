@@ -1,0 +1,26 @@
+{
+  "id": "04-cancel-handled",
+  "title": "Cancel intent handled with retention",
+  "accountVerified": true,
+  "cancelHint": true,
+  "mojoLink": { "via": "id" },
+  "messages": [
+    { "from": "client", "text": "I want to cancel my fibre, it keeps dropping", "time": "12:00" },
+    { "from": "you", "text": "I am sorry the drops are that bad. May I ask what led you to cancel so I can try to put it right?", "time": "12:01" },
+    { "from": "client", "text": "It drops every evening", "time": "12:02" },
+    { "from": "you", "text": "Please bear with me while I check the evening drop logs.", "time": "12:02" },
+    { "from": "you", "text": "Still checking those logs for you.", "time": "12:04" },
+    { "from": "you", "text": "I can raise a line fault and pause the cancel while we fix the drops. Would you like me to do that?", "time": "12:05" },
+    { "from": "client", "text": "Yes please try that", "time": "12:06" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?", "time": "12:07" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "retention": "met",
+    "delay_cue": "met",
+    "periodic_check_in": "met",
+    "solution": "met",
+    "further_assistance": "met",
+    "mojo_profile": "met"
+  }
+}

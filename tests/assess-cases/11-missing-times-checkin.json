@@ -1,0 +1,23 @@
+{
+  "id": "11-missing-times-checkin",
+  "title": "Delay cue present but times missing so check-in is manual",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "AirMobile SIM not registering", "time": "" },
+    { "from": "you", "text": "I am sorry the SIM is not registering.", "time": "" },
+    { "from": "you", "text": "Please bear with me while I check the SIM status.", "time": "" },
+    { "from": "you", "text": "Please try the SIM in another phone and tell me if it attaches.", "time": "" },
+    { "from": "you", "text": "Is there anything else I can assist you with?", "time": "" }
+  ],
+  "expected": {
+    "empathy": "met",
+    "delay_cue": "met",
+    "periodic_check_in": "manual",
+    "probing": "met",
+    "further_assistance": "met",
+    "mojo_profile": "met",
+    "retention": "na"
+  }
+}
