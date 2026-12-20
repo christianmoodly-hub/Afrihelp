@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { loadAfrihelp, root } = require('./loadAfrihelp');
+const { splitIntentOllama } = require('./mockIntent');
 
 const Afrihelp = loadAfrihelp([
   'extension/lib/redact.js',
@@ -67,6 +68,7 @@ test('invalid intent JSON twice falls back to new_question', async function () {
     });
     assert.equal(result.intent, 'new_question');
     assert.equal(result.fallback, true);
+    assert.equal(result.ranStepB, false);
     assert.equal(calls, 2);
   } finally {
     Afrihelp.callOllama = original;
@@ -113,14 +115,7 @@ test('thanks routes to closing template with no sources searched', async functio
     searches += 1;
     return originalRetrieve.apply(this, arguments);
   };
-  const queue = [
-    { text: '{"intent":"thanks"}', timings: {} }
-  ];
-  api.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected model call');
-    return next;
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'thanks' });
   const suggestApi = loadSuggest(api, async function () {
     throw new Error('knowledge fetch should not run for thanks');
   });
@@ -140,7 +135,6 @@ test('thanks routes to closing template with no sources searched', async functio
   assert.equal(searches, 0);
   assert.match(result.draft, /anything else/i);
   assert.doesNotMatch(result.draft, /ClientZone|data graph/i);
-  assert.equal(queue.length, 0);
 });
 
 test('finished routes to signoff template', async function () {
@@ -153,9 +147,7 @@ test('finished routes to signoff template', async function () {
     'extension/lib/ollama.js',
     'extension/lib/intent.js'
   ]);
-  api.callOllama = async function () {
-    return { text: '{"intent":"finished"}', timings: {} };
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'offered_more_help', intent: 'finished' });
   const suggestApi = loadSuggest(api);
   const result = await suggestApi.suggest({
     messages: [
@@ -184,16 +176,11 @@ test('new_question and not_fixed stay in solving', async function () {
       'extension/lib/intent.js'
     ]);
     const queue = [
-      { text: JSON.stringify({ intent: intent }), timings: {} },
       { text: intent === 'not_fixed'
         ? 'What happened when you opened Usage, and which screen are you on now?'
         : 'Which month of usage do you need to check?', timings: {} }
     ];
-    api.callOllama = async function () {
-      const next = queue.shift();
-      if (!next) throw new Error('unexpected call');
-      return next;
-    };
+    api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: intent, queue: queue });
     api.retrieve = function () {
       return [{
         title: 'Check data usage',
@@ -268,9 +255,7 @@ test('thank-you replay does not repeat the data-usage steps', async function () 
     'extension/lib/ollama.js',
     'extension/lib/intent.js'
   ]);
-  api.callOllama = async function () {
-    return { text: '{"intent":"thanks"}', timings: {} };
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'thanks' });
   const suggestApi = loadSuggest(api);
   const result = await suggestApi.suggest({
     messages: thankYouChat,
@@ -294,15 +279,10 @@ test('repeat guard regenerates then falls back without logging text', async func
     'extension/lib/intent.js'
   ]);
   const queue = [
-    { text: '{"intent":"new_question"}', timings: {} },
     { text: dataUsageSteps, timings: {} },
     { text: dataUsageSteps, timings: {} }
   ];
-  api.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'new_question', queue: queue });
   api.retrieve = function () {
     return [{ title: 'Usage', url: 'https://help.afrihost.com/example', score: 12, text: dataUsageSteps }];
   };
@@ -335,15 +315,10 @@ test('not_fixed repeat fallback is clarifying, never anything-else', async funct
     'extension/lib/intent.js'
   ]);
   const queue = [
-    { text: '{"intent":"not_fixed"}', timings: {} },
     { text: longSteps, timings: {} },
     { text: longSteps, timings: {} }
   ];
-  api.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'gave_answer', intent: 'not_fixed', queue: queue });
   api.retrieve = function () {
     return [{ title: 'Usage', url: 'https://help.afrihost.com/example', score: 12, text: longSteps }];
   };

@@ -1,0 +1,12 @@
+{
+  "id": "16-ack-after-id-thanks",
+  "title": "Thanks after an ID request, before the account is confirmed",
+  "expected": "new_question",
+  "expectedAgentState": "asked_client_something",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "Please help me change the debit order date" },
+    { "from": "you", "text": "For security, please send the ID number on the account." },
+    { "from": "client", "text": "Thanks" }
+  ]
+}

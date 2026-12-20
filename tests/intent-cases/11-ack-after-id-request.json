@@ -1,0 +1,12 @@
+{
+  "id": "11-ack-after-id-request",
+  "title": "Ok after the agent asked for the ID",
+  "expected": "new_question",
+  "expectedAgentState": "asked_client_something",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "I need help updating my payment details" },
+    { "from": "you", "text": "Please may I have your ID number so I can open the account?" },
+    { "from": "client", "text": "Ok" }
+  ]
+}

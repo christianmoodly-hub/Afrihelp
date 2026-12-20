@@ -2,6 +2,8 @@
   "id": "01-thanks-after-steps",
   "title": "Client thanks after data-usage steps",
   "expected": "thanks",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
   "messages": [
     { "from": "client", "text": "How do I check my data usage?" },
     { "from": "you", "text": "Open ClientZone, select your Fibre package, open Usage, then check the graph." },

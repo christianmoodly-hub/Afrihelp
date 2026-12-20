@@ -50,6 +50,16 @@
     var closing = flags.closing;
     var signoff = flags.signoff;
     var clearedClosing = !!flags.expired;
+    var override = Afrihelp.activeIntentOverride
+      ? Afrihelp.activeIntentOverride(message.intentOverride, message.messages || [])
+      : null;
+    if (override) {
+      closing = false;
+      signoff = false;
+      if (override.intent === 'new_question' || override.intent === 'not_fixed') {
+        clearedClosing = true;
+      }
+    }
     var analysis = Afrihelp.analyse({
       messages: message.messages || [],
       verified: !!message.verified,
@@ -59,8 +69,36 @@
     var replyIntent = null;
     var intentMeta = { skipped: true, retries: 0, fallback: false, timings: {} };
     var stageNote = '';
+    var usedOverride = false;
 
-    if (!flags.sticky) {
+    if (override) {
+      usedOverride = true;
+      replyIntent = override.intent;
+      intentMeta = { skipped: true, override: true, retries: 0, fallback: false, timings: {} };
+      if (replyIntent === 'thanks') {
+        closing = true;
+        signoff = false;
+        analysis = Afrihelp.analyse({
+          messages: message.messages || [],
+          verified: !!message.verified,
+          closing: true,
+          signoff: false,
+          replyIntent: replyIntent
+        });
+      } else if (replyIntent === 'finished') {
+        closing = false;
+        signoff = true;
+        analysis = Afrihelp.analyse({
+          messages: message.messages || [],
+          verified: !!message.verified,
+          closing: false,
+          signoff: true,
+          replyIntent: replyIntent
+        });
+      } else {
+        analysis.replyIntent = replyIntent;
+      }
+    } else if (!flags.sticky) {
       var classified = await Afrihelp.classifyReplyIntent({
         messages: message.messages || [],
         stage: analysis.stage,
@@ -71,7 +109,8 @@
         signal: message.signal,
         closing: false,
         signoff: false,
-        closingAtClientCount: message.closingAtClientCount
+        closingAtClientCount: message.closingAtClientCount,
+        intentOverride: message.intentOverride
       });
       intentMeta = classified;
       replyIntent = classified.intent || null;
@@ -270,7 +309,10 @@
       timings: timings,
       mojoLinked: mojoLinked,
       replyIntent: replyIntent,
-      intentSkipped: !!intentMeta.skipped,
+      intentSkipped: !!intentMeta.skipped && !usedOverride,
+      intentOverride: usedOverride,
+      intentNote: usedOverride && Afrihelp.overrideNote ? Afrihelp.overrideNote(replyIntent) : '',
+      agentState: intentMeta.agentState || null,
       intentFallback: !!intentMeta.fallback,
       intentRetries: intentMeta.retries || 0,
       intentTimings: intentMeta.timings || {},

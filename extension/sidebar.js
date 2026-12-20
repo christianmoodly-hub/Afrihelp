@@ -60,7 +60,8 @@
     previewSources: null, writingSince: null, firstTokenSeconds: null, lowConfidence: false,
     modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null,
     assessing: false, assessStatus: '', assessError: '', assessResult: null, assessAgentCount: 0,
-    replyIntent: null, intentNote: ''
+    replyIntent: null, intentNote: '', stageRelock: { stage: '', replyAgainCount: 0, hint: false },
+    pendingReplyAgain: false
   };
   var QUICK_MACROS = [
     { id: 'hold', label: 'Please hold', text: 'Please bear with me for a moment while I check this.' },
@@ -89,7 +90,8 @@
   function freshChat(index) {
     return {
       label: 'Chat ' + (index + 1), product: '', checks: {}, assessOverrides: {}, cancel: false, signup: false,
-      status: '', instruction: '', verified: false, closing: false, closingAtClientCount: null, waitingSince: null
+      status: '', instruction: '', verified: false, closing: false, closingAtClientCount: null,
+      intentOverride: null, waitingSince: null
     };
   }
   function migrateChat(chat, index) {
@@ -106,6 +108,7 @@
     next.verified = !!chat.verified;
     next.closing = chat.closing === 'signoff' ? 'signoff' : ((chat.closing || chat.stage === 'closing') ? 'ask' : false);
     next.closingAtClientCount = chat.closingAtClientCount == null ? null : chat.closingAtClientCount;
+    next.intentOverride = Afrihelp.normaliseIntentOverride ? Afrihelp.normaliseIntentOverride(chat.intentOverride) : null;
     next.waitingSince = chat.waitingSince || null;
     return next;
   }
@@ -124,6 +127,34 @@
     if (!chat) return;
     chat.closing = false;
     chat.closingAtClientCount = null;
+  }
+
+  function setIntentOverride(chat, intent) {
+    if (!chat) return;
+    chat.intentOverride = {
+      atClientCount: Afrihelp.clientMessageCount((ui.transcript && ui.transcript.messages) || []),
+      intent: intent
+    };
+  }
+
+  function clearIntentOverride(chat) {
+    if (!chat) return;
+    chat.intentOverride = null;
+  }
+
+  function resetChatBoundary(chat) {
+    if (!chat) return;
+    chat.verified = false;
+    clearClosing(chat);
+    clearIntentOverride(chat);
+    chat.status = '';
+    chat.instruction = '';
+    chat.product = '';
+    chat.checks = {};
+    chat.assessOverrides = {};
+    chat.cancel = false;
+    chat.signup = false;
+    chat.waitingSince = null;
   }
   function defaults() {
     var chats = [];
@@ -623,7 +654,10 @@
   function intentOverrideHtml() {
     if (!ui.replyIntent && !ui.intentNote) return '';
     var label = ui.intentNote || (ui.replyIntent ? 'Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent) : '');
-    return '<p class="muted" id="intentNote">' + esc(label) + '</p>' +
+    var hint = ui.stageRelock && ui.stageRelock.hint
+      ? '<p class="muted" id="wrongStageHint">Wrong stage? Press Still solving</p>'
+      : '';
+    return '<p class="muted" id="intentNote">' + esc(label) + '</p>' + hint +
       '<div class="row">' +
       '<button class="btn small" data-act="intent-override" data-mode="solving">Still solving</button>' +
       '<button class="btn small" data-act="intent-override" data-mode="ask">Ask anything else</button>' +
@@ -984,7 +1018,8 @@
       noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null,
       previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false,
       assessResult: null, assessError: '', assessStatus: '', assessAgentCount: 0,
-      replyIntent: null, intentNote: ''
+      replyIntent: null, intentNote: '',
+      stageRelock: { stage: '', replyAgainCount: 0, hint: false }
     };
   }
   function ensureContexts() {
@@ -1017,7 +1052,8 @@
       assessStatus: ui.assessStatus || '',
       assessAgentCount: ui.assessAgentCount || 0,
       replyIntent: ui.replyIntent || null,
-      intentNote: ui.intentNote || ''
+      intentNote: ui.intentNote || '',
+      stageRelock: ui.stageRelock || { stage: '', replyAgainCount: 0, hint: false }
     };
   }
   function loadContext(index) {
@@ -1043,6 +1079,8 @@
     ui.assessAgentCount = ctx.assessAgentCount || 0;
     ui.replyIntent = ctx.replyIntent || null;
     ui.intentNote = ctx.intentNote || '';
+    ui.stageRelock = ctx.stageRelock || { stage: '', replyAgainCount: 0, hint: false };
+    ui.pendingReplyAgain = false;
     ui.assessing = false;
     ui.writingSince = null;
   }
@@ -1108,6 +1146,8 @@
           delete mojoLinks[previousChatId];
           mojoSnapshot = {};
           mojoLinkNote = '';
+          resetChatBoundary(S.chats[slot]);
+          ui.stageRelock = { stage: '', replyAgainCount: 0, hint: false };
         }
         contexts[slot].chatId = nextChatId;
       }
@@ -1154,6 +1194,13 @@
       var expired = Afrihelp.closingExpired(activeChat.closingAtClientCount, (chat && chat.messages) || []);
       if (expired) {
         clearClosing(activeChat);
+        if (slot === S.active) save();
+      }
+    }
+    if (activeChat && activeChat.intentOverride) {
+      var liveOverride = Afrihelp.activeIntentOverride(activeChat.intentOverride, (chat && chat.messages) || []);
+      if (!liveOverride) {
+        clearIntentOverride(activeChat);
         if (slot === S.active) save();
       }
     }
@@ -1410,7 +1457,8 @@
         keep_alive: settings.keep_alive,
         num_thread: settings.num_thread,
         closing: false,
-        signoff: false
+        signoff: false,
+        intentOverride: chat && chat.intentOverride
       });
       if (classified.intent === 'thanks') setClosing(chat, 'ask');
       else if (classified.intent === 'finished') setClosing(chat, 'signoff');
@@ -1620,6 +1668,7 @@
         closing: chat.closing === 'ask' || chat.closing === true,
         signoff: chat.closing === 'signoff',
         closingAtClientCount: chat.closingAtClientCount,
+        intentOverride: chat.intentOverride,
         model: settings.model,
         num_ctx: settings.num_ctx,
         temperature: settings.temperature,
@@ -1649,6 +1698,7 @@
       if (token !== suggestToken || S.active !== slot || (error && error.name === 'AbortError')) {
         if (token === suggestToken) {
           ui.suggesting = false;
+          ui.pendingReplyAgain = false;
           flushPendingAssessRefresh();
         }
         return;
@@ -1674,9 +1724,16 @@
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
     ui.replyIntent = response.replyIntent || null;
-    ui.intentNote = ui.replyIntent
-      ? ('Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent))
-      : '';
+    if (response.intentOverride && response.intentNote) {
+      ui.intentNote = response.intentNote;
+    } else {
+      ui.intentNote = ui.replyIntent
+        ? ('Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent))
+        : '';
+    }
+    var draftStage = response.stage || decisionFor(chat).stage;
+    ui.stageRelock = Afrihelp.nextStageRelock(ui.stageRelock, draftStage, !!ui.pendingReplyAgain);
+    ui.pendingReplyAgain = false;
     var timings = response.timings || {};
     if (ui.firstTokenSeconds != null) timings.first_token_seconds = ui.firstTokenSeconds;
     ui.debug = {
@@ -1693,6 +1750,8 @@
       mojoVia: mojo.via || '',
       replyIntent: response.replyIntent || null,
       intentSkipped: !!response.intentSkipped,
+      intentOverride: !!response.intentOverride,
+      agentState: response.agentState || '',
       intentFallback: !!response.intentFallback,
       repeat_guard: response.repeatGuard || 'off',
       productFix: !!response.productFix
@@ -1732,9 +1791,11 @@
     }
     else if (action === 'intent-override') {
       var mode = el.getAttribute('data-mode');
-      if (mode === 'signoff') setClosing(chat, 'signoff');
-      else if (mode === 'ask') setClosing(chat, 'ask');
-      else clearClosing(chat);
+      if (mode === 'signoff') setIntentOverride(chat, 'finished');
+      else if (mode === 'ask') setIntentOverride(chat, 'thanks');
+      else setIntentOverride(chat, 'new_question');
+      clearClosing(chat);
+      ui.stageRelock = { stage: '', replyAgainCount: 0, hint: false };
       save();
       render();
       if (ui.transcript && ui.transcript.ok) runSuggest();
@@ -1824,7 +1885,10 @@
         }
       }
     } else if (action === 'readchat') { readChat(); }
-    else if (action === 'suggest') { runSuggest(); }
+    else if (action === 'suggest') {
+      ui.pendingReplyAgain = true;
+      runSuggest();
+    }
     else if (action === 'pbfor') { ui.view = 'playbook'; ui.pf = chat.product || ''; ui.q = ''; render(); }
     else if (action === 'toggle') { ui.open = ui.open === id ? null : id; renderPbList(); }
     else if (action === 'pbnew') { ui.editing = null; ui.showForm = true; renderPlaybook(); }

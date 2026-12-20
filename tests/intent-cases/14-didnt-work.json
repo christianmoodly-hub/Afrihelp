@@ -1,0 +1,12 @@
+{
+  "id": "14-didnt-work",
+  "title": "Client says the steps did not work",
+  "expected": "not_fixed",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The VoIP phone will not register" },
+    { "from": "you", "text": "Please reboot the phone, wait two minutes, and tell me whether the line light is green." },
+    { "from": "client", "text": "That didn't work" }
+  ]
+}

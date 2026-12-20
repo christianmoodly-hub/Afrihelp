@@ -2,6 +2,8 @@
   "id": "03-not-fixed",
   "title": "Client says the steps did not work",
   "expected": "not_fixed",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
   "messages": [
     { "from": "client", "text": "Fibre is offline" },
     { "from": "you", "text": "Please reboot the ONT for 30 seconds and tell me if the lights recover." },

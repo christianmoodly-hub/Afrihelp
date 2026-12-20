@@ -2,10 +2,18 @@
   root.Afrihelp = root.Afrihelp || {};
 
   var INTENTS = ['new_question', 'not_fixed', 'thanks', 'finished'];
+  var AGENT_STATES = ['still_working', 'asked_client_something', 'gave_answer', 'offered_more_help'];
   var INTENT_CAP = 600;
   var INTENT_PREDICT = 20;
+  var AGENT_STATE_PREDICT = 12;
   var DEFAULT_INTENT = 'new_question';
   var CONNECTIVITY = ['fibre', 'fiber', 'dsl', 'lte', 'airmobile', 'voip', 'wireless', 'fixed wireless'];
+  var OVERRIDE_LABELS = {
+    new_question: 'still solving',
+    not_fixed: 'still solving',
+    thanks: 'ask anything else',
+    finished: 'sign off'
+  };
 
   var INTENT_LABELS = {
     new_question: 'asking something new',
@@ -67,9 +75,58 @@
     return { closing: closing, signoff: signoff, expired: false, sticky: closing || signoff };
   }
 
+  function lastAgentMessage(messages) {
+    var list = messages || [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var message = list[i];
+      if (!message || !message.text || message.system || message.keepalive) continue;
+      if (message.from === 'you' || message.from === 'agent') return message;
+    }
+    return null;
+  }
+
+  function normaliseIntentOverride(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var intent = String(raw.intent || '').toLowerCase().trim();
+    if (INTENTS.indexOf(intent) === -1) return null;
+    var marked = Number(raw.atClientCount);
+    if (!isFinite(marked)) return null;
+    return { atClientCount: marked, intent: intent };
+  }
+
+  // Override lasts only while the client message count is unchanged.
+  function activeIntentOverride(override, messages) {
+    var next = normaliseIntentOverride(override);
+    if (!next) return null;
+    if (clientMessageCount(messages || []) !== next.atClientCount) return null;
+    return next;
+  }
+
+  function overrideNote(intent) {
+    var label = OVERRIDE_LABELS[intent] || intent || '';
+    return label ? ('You chose: ' + label) : '';
+  }
+
+  function problemHandled(agentState) {
+    return agentState === 'gave_answer' || agentState === 'offered_more_help';
+  }
+
+  function nextStageRelock(state, stage, fromReplyAgain) {
+    state = state || {};
+    if (!fromReplyAgain) {
+      return { stage: stage || '', replyAgainCount: 0, hint: false };
+    }
+    if (stage !== 'closing' && stage !== 'signoff') {
+      return { stage: stage || '', replyAgainCount: 0, hint: false };
+    }
+    var count = state.stage === stage ? (Number(state.replyAgainCount) || 0) + 1 : 1;
+    return { stage: stage, replyAgainCount: count, hint: count >= 2 };
+  }
+
   function shouldClassifyIntent(input) {
     input = input || {};
     var messages = input.messages || [];
+    if (activeIntentOverride(input.intentOverride, messages)) return false;
     var flags = effectiveClosingFlags({
       closing: input.closing,
       signoff: input.signoff,
@@ -121,6 +178,18 @@
     return intent;
   }
 
+  function parseAgentStateJson(text) {
+    var raw = String(text || '').trim();
+    if (!raw) throw new Error('empty');
+    var start = raw.indexOf('{');
+    var end = raw.lastIndexOf('}');
+    if (start === -1 || end === -1 || end < start) throw new Error('no-json');
+    var parsed = JSON.parse(raw.slice(start, end + 1));
+    var state = String(parsed && parsed.agent_state || '').toLowerCase().trim();
+    if (AGENT_STATES.indexOf(state) === -1) throw new Error('bad-agent-state');
+    return state;
+  }
+
   function intentPrompt(chatBlock) {
     return [
       'Classify the client\'s latest reply in this WhatsApp support chat.',
@@ -135,42 +204,137 @@
     ].join('\n');
   }
 
-  async function classifyReplyIntent(input) {
-    input = input || {};
-    if (!shouldClassifyIntent(input)) {
-      return { intent: null, skipped: true, timings: {}, retries: 0 };
+  function formatAgentStateTurn(messages) {
+    var agent = lastAgentMessage(messages);
+    var client = lastMessage(messages);
+    function line(who, message) {
+      var text = String((message && message.text) || '').replace(/\s+/g, ' ').trim();
+      if (root.Afrihelp.redact) text = root.Afrihelp.redact(text);
+      return who + ': ' + text;
     }
-    var settings = {
+    if (!agent || !client) return '(none)';
+    return line('Agent', agent) + '\n' + line('Client', client);
+  }
+
+  function agentStatePrompt(turn) {
+    return [
+      'Look only at the agent\'s last message and the client\'s reply.',
+      'Reply with JSON only: {"agent_state":"still_working|asked_client_something|gave_answer|offered_more_help"}',
+      'Meanings:',
+      '- still_working: the agent said it is checking, verifying, or needs a moment.',
+      '- asked_client_something: the agent asked a question or asked for details.',
+      '- gave_answer: the agent gave a solution, instructions, or the information asked for.',
+      '- offered_more_help: the agent asked whether there is anything else.',
+      'Chat:',
+      turn
+    ].join('\n');
+  }
+
+  function classifySettings(input, numPredict) {
+    return {
       model: input.model || 'llama3.2',
       num_ctx: input.num_ctx || 4096,
       keep_alive: input.keep_alive || '30m',
       num_thread: input.num_thread,
       temperature: 0,
-      num_predict: INTENT_PREDICT,
+      num_predict: numPredict,
       format: 'json',
       stream: false,
       allowEmpty: true,
       signal: input.signal
     };
-    var system = 'You classify support-chat replies. Reply with JSON only.';
-    var prompt = intentPrompt(formatIntentChat(input.messages || [], INTENT_CAP));
-    var first = await root.Afrihelp.callOllama(settings, system, prompt);
+  }
+
+  async function classifyAgentState(input) {
+    input = input || {};
+    var settings = classifySettings(input, AGENT_STATE_PREDICT);
+    var system = 'You classify what the agent just did. Reply with JSON only.';
+    var turn = formatAgentStateTurn(input.messages || []);
+    var first = await root.Afrihelp.callOllama(settings, system, agentStatePrompt(turn));
     try {
-      return { intent: parseIntentJson(first && first.text), skipped: false, timings: first.timings || {}, retries: 0 };
+      return { agentState: parseAgentStateJson(first && first.text), timings: first.timings || {}, retries: 0 };
     } catch (error) {
-      var retry = await root.Afrihelp.callOllama(settings, system, intentPrompt(formatIntentChat(input.messages || [], 400)));
+      var retry = await root.Afrihelp.callOllama(settings, system, agentStatePrompt(turn));
       try {
-        return { intent: parseIntentJson(retry && retry.text), skipped: false, timings: retry.timings || {}, retries: 1 };
+        return { agentState: parseAgentStateJson(retry && retry.text), timings: retry.timings || {}, retries: 1 };
       } catch (retryError) {
         return {
-          intent: DEFAULT_INTENT,
-          skipped: false,
+          agentState: null,
           timings: (retry && retry.timings) || (first && first.timings) || {},
           retries: 1,
           fallback: true
         };
       }
     }
+  }
+
+  async function classifyClientReply(input) {
+    input = input || {};
+    var settings = classifySettings(input, INTENT_PREDICT);
+    var system = 'You classify support-chat replies. Reply with JSON only.';
+    var prompt = intentPrompt(formatIntentChat(input.messages || [], INTENT_CAP));
+    var first = await root.Afrihelp.callOllama(settings, system, prompt);
+    try {
+      return { intent: parseIntentJson(first && first.text), timings: first.timings || {}, retries: 0 };
+    } catch (error) {
+      var retry = await root.Afrihelp.callOllama(settings, system, intentPrompt(formatIntentChat(input.messages || [], 400)));
+      try {
+        return { intent: parseIntentJson(retry && retry.text), timings: retry.timings || {}, retries: 1 };
+      } catch (retryError) {
+        return {
+          intent: DEFAULT_INTENT,
+          timings: (retry && retry.timings) || (first && first.timings) || {},
+          retries: 1,
+          fallback: true
+        };
+      }
+    }
+  }
+
+  async function classifyReplyIntent(input) {
+    input = input || {};
+    var override = activeIntentOverride(input.intentOverride, input.messages || []);
+    if (override) {
+      return {
+        intent: override.intent,
+        skipped: false,
+        override: true,
+        agentState: null,
+        ranStepB: false,
+        timings: {},
+        retries: 0
+      };
+    }
+    if (!shouldClassifyIntent(input)) {
+      return { intent: null, skipped: true, timings: {}, retries: 0 };
+    }
+    var stepA = await classifyAgentState(input);
+    var agentState = stepA.agentState;
+    if (!agentState || agentState === 'still_working' || agentState === 'asked_client_something') {
+      return {
+        intent: DEFAULT_INTENT,
+        skipped: false,
+        agentState: agentState,
+        ranStepB: false,
+        timings: stepA.timings || {},
+        retries: stepA.retries || 0,
+        fallback: !!stepA.fallback || !agentState
+      };
+    }
+    var stepB = await classifyClientReply(input);
+    var intent = stepB.intent || DEFAULT_INTENT;
+    if (intent === 'finished' && !problemHandled(agentState)) {
+      intent = DEFAULT_INTENT;
+    }
+    return {
+      intent: intent,
+      skipped: false,
+      agentState: agentState,
+      ranStepB: true,
+      timings: stepB.timings || stepA.timings || {},
+      retries: (stepA.retries || 0) + (stepB.retries || 0),
+      fallback: !!stepB.fallback
+    };
   }
 
   // Shared word sequences, not bag-of-words: a short follow-up that reuses
@@ -290,7 +454,18 @@
   }
 
   root.Afrihelp.REPLY_INTENTS = INTENTS;
+  root.Afrihelp.AGENT_STATES = AGENT_STATES;
   root.Afrihelp.REPLY_INTENT_LABELS = INTENT_LABELS;
+  root.Afrihelp.OVERRIDE_LABELS = OVERRIDE_LABELS;
+  root.Afrihelp.lastAgentMessage = lastAgentMessage;
+  root.Afrihelp.normaliseIntentOverride = normaliseIntentOverride;
+  root.Afrihelp.activeIntentOverride = activeIntentOverride;
+  root.Afrihelp.overrideNote = overrideNote;
+  root.Afrihelp.problemHandled = problemHandled;
+  root.Afrihelp.nextStageRelock = nextStageRelock;
+  root.Afrihelp.parseAgentStateJson = parseAgentStateJson;
+  root.Afrihelp.formatAgentStateTurn = formatAgentStateTurn;
+  root.Afrihelp.classifyAgentState = classifyAgentState;
   root.Afrihelp.REPEAT_NGRAM_SIZE = REPEAT_NGRAM_SIZE;
   root.Afrihelp.REPEAT_NGRAM_THRESHOLD = REPEAT_NGRAM_THRESHOLD;
   root.Afrihelp.REPEAT_MIN_WORDS = REPEAT_MIN_WORDS;
