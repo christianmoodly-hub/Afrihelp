@@ -192,16 +192,16 @@ test('assessChat maps per-item yes/no answers and keeps retention hidden', async
       const question = {
         empathy: 'understanding of the client',
         delay_cue: 'needs a moment',
-        validate_client_product: 'which account or product',
-        probing: 'find out what is wrong',
-        solution: 'steps or information',
+        validate_client_product: 'which product or account',
+        probing: 'what they already tried',
+        solution: 'how to fix the problem',
         first_contact_resolution: 'finish the client',
-        further_assistance: 'need anything else',
-        salutation: 'say goodbye'
+        further_assistance: 'anything else',
+        salutation: 'closing goodbye'
       }[id];
       if (text.indexOf(question) !== -1) {
         var answer = answers[id];
-        if (text.indexOf('Is it true that none') !== -1 || text.indexOf('do not finish') !== -1 || text.indexOf('does not say goodbye') !== -1 || text.indexOf('did not ask why') !== -1) {
+        if (text.indexOf('Is it true that') !== -1) {
           answer = answer === 'yes' ? 'no' : answer === 'no' ? 'yes' : 'unclear';
         }
         return { text: JSON.stringify({ answer: answer }), timings: { total_seconds: 0.2 } };

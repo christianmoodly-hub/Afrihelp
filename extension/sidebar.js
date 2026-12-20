@@ -465,6 +465,8 @@
         verdict: flag === true || flag === 'met' ? 'met' : (flag === 'na' ? 'na' : 'missing'),
         evidence: assessed && assessed.evidence || '',
         snippet: assessed && assessed.snippet || '',
+        windowNote: assessed && assessed.windowNote || '',
+        considered: assessed && assessed.considered || '',
         overridden: true,
         note: 'Overridden by agent'
       };
@@ -517,9 +519,12 @@
         else if (current && current.overridden) checked = current.verdict === 'met';
         var detail = verdictLabel(current, item.judge);
         if (current && current.windowNote) detail += ' · ' + current.windowNote;
-        if (current && current.snippet && (item.judge !== 'model' || current.verdict === 'met')) {
+        if (current && current.considered && item.judge === 'model') {
+          detail += ' · ' + current.considered;
+        } else if (current && current.snippet && (item.judge !== 'model' || current.verdict === 'met')) {
           detail += ' · "' + current.snippet + '"';
-        } else if (current && current.note && current.verdict !== 'met' && current.note !== current.windowNote) {
+        }
+        if (current && current.note && current.verdict !== 'met' && current.note !== current.windowNote) {
           detail += ' · ' + current.note;
         }
         var style = item.judge === 'model' && !(current && current.overridden) ? 'muted' : '';
@@ -1314,7 +1319,7 @@
     var chat = S.chats[S.active];
     ui.assessResult.items = Afrihelp.applyOverrides(ui.assessResult.baseItems, (chat && chat.assessOverrides) || {});
     ui.assessResult.summary = Afrihelp.summarizeScorecard(ui.assessResult.items);
-    ui.assessResult.summaryLine = Afrihelp.simpleSummaryLine(ui.assessResult.summary);
+    ui.assessResult.summaryLine = Afrihelp.suggestionSummaryLine(Afrihelp.suggestionSummary(ui.assessResult.baseItems, (chat && chat.assessOverrides) || {}));
   }
 
   function bindMojoLink(clientKey, via, tabId) {
@@ -1588,7 +1593,8 @@
           reason: item.reason || '',
           note: item.note || '',
           snippet: item.snippet || '',
-          windowNote: item.windowNote || ''
+          windowNote: item.windowNote || '',
+          considered: item.considered || ''
         };
       });
       result.items = Afrihelp.applyOverrides(result.baseItems, (chat && chat.assessOverrides) || {});

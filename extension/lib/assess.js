@@ -735,6 +735,8 @@
         reason: item.reason || '',
         note: item.note || '',
         snippet: item.snippet || '',
+        windowNote: item.windowNote || '',
+        considered: item.considered || '',
         overridden: false
       };
       if (!Object.prototype.hasOwnProperty.call(overrides, item.id)) return copy;
@@ -970,42 +972,48 @@
 
   var ITEM_QUESTIONS = {
     empathy: {
-      positive: 'Does any of these messages show understanding of the client\'s problem or feelings?',
+      positive: 'Does any agent message show understanding of the client\'s problem or feelings?',
       negative: 'Is it true that none of these messages show understanding of the client\'s problem or feelings?'
     },
     delay_cue: {
-      positive: 'Does any message tell the client the agent needs a moment, or will check something and come back?',
-      negative: 'Is it true that none of these messages tell the client the agent needs a moment or will check something and come back?'
+      positive: 'Does any agent message tell the client the agent needs a moment before answering? A reply that already explains the problem or gives a step is not asking the client to wait.',
+      negative: 'Is it true that none of these messages tell the client the agent needs a moment before answering?'
     },
     probing: {
-      positive: 'Does any message ask the client a question to find out what is wrong?',
-      negative: 'Is it true that none of these messages ask the client a question to find out what is wrong?'
+      positive: 'Does any agent message ask the client what they can see, which lights or errors they have, when it started, or what they already tried?',
+      negative: 'Is it true that none of these messages ask the client what they can see, which lights or errors they have, when it started, or what they already tried?'
     },
     solution: {
-      positive: 'Does any message give the client steps or information that deals with their problem?',
-      negative: 'Is it true that none of these messages give the client steps or information that deals with their problem?'
+      positive: 'Does any agent message tell the client how to fix the problem, or explain what is causing it?',
+      negative: 'Is it true that none of these messages tell the client how to fix the problem, and none explain what is causing it?'
     },
     first_contact_resolution: {
       positive: 'Do these messages finish the client\'s request, or say what will happen next?',
       negative: 'Is it true that these messages do not finish the client\'s request and do not say what will happen next?'
     },
     further_assistance: {
-      positive: 'Does any message ask the client whether they need anything else?',
-      negative: 'Is it true that none of these messages ask the client whether they need anything else?'
+      positive: 'Does any agent message ask the client whether they need help with anything else? A greeting that offers help at the start is not that question.',
+      negative: 'Is it true that none of these messages ask the client whether they need help with anything else?'
     },
     salutation: {
-      positive: 'Does this last message say goodbye or end the chat politely?',
-      negative: 'Is it true that this last message does not say goodbye and does not end the chat politely?'
+      positive: 'Is this last agent message a closing goodbye, said when the conversation is finished?',
+      negative: 'Is it true that this last agent message is not a closing goodbye?'
     },
     validate_client_product: {
-      positive: 'Does any message confirm which account or product the client is asking about?',
-      negative: 'Is it true that none of these messages confirm which account or product the client is asking about?'
+      positive: 'Does any agent message confirm which product or account this chat is about?',
+      negative: 'Is it true that none of these messages confirm which product or account this chat is about?'
     },
     retention: {
       positive: 'Did the agent ask why the client wants to cancel or offer a way to keep the service?',
       negative: 'Is it true that the agent did not ask why the client wants to cancel and did not offer a way to keep the service?'
     }
   };
+
+  function consideredLine(window) {
+    return (window.messages || []).map(function (item) {
+      return clip(item.rawText || item.text, EVIDENCE_SHOW);
+    }).filter(Boolean).join(' / ');
+  }
 
   function combinePolarity(positive, negative) {
     if (positive === 'yes' && negative === 'no') return 'met';
@@ -1031,6 +1039,7 @@
         reason: '',
         note: 'No agent messages',
         windowNote: window.note,
+        considered: '',
         windowIds: window.ids,
         raw: '',
         parseError: ''
@@ -1045,7 +1054,7 @@
       var prompt = [
         question,
         'Answer yes, no, or unclear.',
-        'Reply with JSON only: {"answer":"yes"}',
+        'Reply with JSON only.',
         shown
       ].join('\n');
       var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
@@ -1070,6 +1079,7 @@
         reason: verdict === 'unsure' ? 'polarity-disagree' : '',
         note: window.note,
         windowNote: window.note,
+        considered: consideredLine(window),
         windowIds: window.ids,
         snippet: verdict === 'met' ? shortSnippet(window.messages) : '',
         raw: raw,
@@ -1086,6 +1096,7 @@
         reason: 'parse-failed',
         note: window.note,
         windowNote: window.note,
+        considered: consideredLine(window),
         windowIds: window.ids,
         raw: raw,
         parseError: error && error.message ? error.message : 'parse-failed',
@@ -1203,6 +1214,7 @@
         note: item.note || '',
         snippet: item.snippet || '',
         windowNote: item.windowNote || '',
+        considered: item.considered || '',
         raw: item.raw || '',
         parseError: item.parseError || ''
       };
