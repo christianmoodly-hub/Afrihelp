@@ -133,29 +133,52 @@
     }
   }
 
+  // Shared word sequences, not bag-of-words: a short follow-up that reuses
+  // article vocabulary must not look like a copy of the earlier steps.
+  var REPEAT_NGRAM_SIZE = 4;
+  var REPEAT_NGRAM_THRESHOLD = 0.5;
+  var REPEAT_MIN_WORDS = 8;
+
+  var CLARIFY_VARIANTS = [
+    'Please tell me what you see on the screen at the step that failed, and I will take the next smaller step with you.',
+    'What happened at the step that did not work, and what do you see now? I will give you a smaller next step.',
+    'Please say which step failed and what is on the screen there, and I will try another route with you.'
+  ];
+
   function normalisedWords(text) {
     return String(text || '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
       .split(/\s+/)
-      .filter(function (word) { return word.length > 2; });
+      .filter(Boolean);
   }
 
-  function wordOverlapRatio(draft, prior) {
-    var left = normalisedWords(draft);
-    var right = normalisedWords(prior);
-    if (!left.length || !right.length) return 0;
-    var set = {};
-    right.forEach(function (word) { set[word] = true; });
-    var hits = 0;
-    var seen = {};
-    left.forEach(function (word) {
-      if (seen[word]) return;
-      seen[word] = true;
-      if (set[word]) hits += 1;
+  function wordNgrams(text, size) {
+    size = size || REPEAT_NGRAM_SIZE;
+    var words = normalisedWords(text);
+    var grams = [];
+    for (var i = 0; i + size <= words.length; i++) {
+      grams.push(words.slice(i, i + size).join(' '));
+    }
+    return grams;
+  }
+
+  function ngramOverlapRatio(draft, priors) {
+    var draftWords = normalisedWords(draft);
+    if (draftWords.length < REPEAT_MIN_WORDS) return 0;
+    var draftGrams = wordNgrams(draft, REPEAT_NGRAM_SIZE);
+    if (!draftGrams.length) return 0;
+    var priorSet = {};
+    (priors || []).forEach(function (text) {
+      wordNgrams(text, REPEAT_NGRAM_SIZE).forEach(function (gram) {
+        priorSet[gram] = true;
+      });
     });
-    var unique = Object.keys(seen).length;
-    return unique ? hits / unique : 0;
+    var hits = 0;
+    draftGrams.forEach(function (gram) {
+      if (priorSet[gram]) hits += 1;
+    });
+    return hits / draftGrams.length;
   }
 
   function recentAgentTexts(messages, limit) {
@@ -171,16 +194,27 @@
   }
 
   function isRepeatDraft(draft, messages, threshold) {
-    threshold = threshold == null ? 0.7 : threshold;
+    threshold = threshold == null ? REPEAT_NGRAM_THRESHOLD : threshold;
     var recent = recentAgentTexts(messages, 3);
     if (!recent.length) return false;
-    var combined = recent.join(' ');
-    var againstCombined = wordOverlapRatio(draft, combined);
-    if (againstCombined >= threshold) return true;
-    for (var i = 0; i < recent.length; i++) {
-      if (wordOverlapRatio(draft, recent[i]) >= threshold) return true;
-    }
-    return false;
+    return ngramOverlapRatio(draft, recent) >= threshold;
+  }
+
+  function hashSeed(text) {
+    var value = 0;
+    var raw = String(text || '');
+    for (var i = 0; i < raw.length; i++) value = (value + raw.charCodeAt(i) * (i + 1)) % 9973;
+    return value;
+  }
+
+  function clarifyingQuestion(messages) {
+    var seed = '';
+    (messages || []).forEach(function (message) {
+      if (!message || !message.text) return;
+      seed += whoLabel(message) + ':' + message.text + '\n';
+    });
+    var index = hashSeed(seed) % CLARIFY_VARIANTS.length;
+    return CLARIFY_VARIANTS[index];
   }
 
   function productKey(product) {
@@ -211,21 +245,21 @@
     return { text: next, changed: changed };
   }
 
-  function clarifyingQuestion() {
-    return 'Please tell me what you see on the screen at the step that failed, and I will take the next smaller step with you.';
-  }
-
   function intentLabel(intent) {
     return INTENT_LABELS[intent] || intent || '';
   }
 
   root.Afrihelp.REPLY_INTENTS = INTENTS;
   root.Afrihelp.REPLY_INTENT_LABELS = INTENT_LABELS;
+  root.Afrihelp.REPEAT_NGRAM_SIZE = REPEAT_NGRAM_SIZE;
+  root.Afrihelp.REPEAT_NGRAM_THRESHOLD = REPEAT_NGRAM_THRESHOLD;
+  root.Afrihelp.REPEAT_MIN_WORDS = REPEAT_MIN_WORDS;
   root.Afrihelp.shouldClassifyIntent = shouldClassifyIntent;
   root.Afrihelp.formatIntentChat = formatIntentChat;
   root.Afrihelp.parseIntentJson = parseIntentJson;
   root.Afrihelp.classifyReplyIntent = classifyReplyIntent;
-  root.Afrihelp.wordOverlapRatio = wordOverlapRatio;
+  root.Afrihelp.wordNgrams = wordNgrams;
+  root.Afrihelp.ngramOverlapRatio = ngramOverlapRatio;
   root.Afrihelp.isRepeatDraft = isRepeatDraft;
   root.Afrihelp.recentAgentTexts = recentAgentTexts;
   root.Afrihelp.fixWrongProductPackage = fixWrongProductPackage;
