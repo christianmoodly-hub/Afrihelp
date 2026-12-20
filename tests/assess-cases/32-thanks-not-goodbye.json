@@ -1,0 +1,12 @@
+{
+  "id": "32-thanks-not-goodbye",
+  "title": "Thanks for waiting is not a closing goodbye",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Still waiting", "time": "16:00" },
+    { "from": "you", "text": "Thank you for waiting, I am still checking the account.", "time": "16:01" }
+  ],
+  "expected": { "salutation": "missing", "delay_cue": "met" }
+}

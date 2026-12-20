@@ -21,7 +21,7 @@ const fixtures = fs.readdirSync(casesDir)
   });
 
 test('assess-cases folder has at least 24 invented chats', function () {
-  assert.ok(fixtures.length >= 24);
+  assert.ok(fixtures.length >= 36);
 });
 
 test('code-decided expectations hold on assess-cases without calling the model', function () {

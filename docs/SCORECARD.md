@@ -32,12 +32,13 @@ Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor c
 
 ## Model calls
 
-One small JSON call per language item, run one after another:
+Two small JSON calls per language item, with opposite polarity:
 
-- `temperature: 0`, `num_predict` ≈ 20
-- Schema: `{"answer":"yes"|"no"|"unclear"}`
-- yes → met, no → missing, unclear or parse failure → unsure
-- No message-number citation. The UI shows which messages were considered, for example “Based on your last 3 messages.”
+- Positive: “Does any of these messages …?”
+- Negative: “Is it true that none of these messages …?”
+- Agreeing answers become Looks met or Looks missing. Disagreement or unclear becomes Not sure.
+- Salutation looks at the last agent message only. Further assistance uses the last 3.
+- The UI shows suggestions, not a bright green Met, until the agent confirms. The summary reads “Looks like 9 of 12. You have confirmed 4.”
 
 ## Validation (small-model guardrails)
 

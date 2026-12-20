@@ -72,10 +72,11 @@ test('live-like chat: greeting not salutation, further assistance met, delay+che
   Afrihelp.callOllama = async function (settings, system, prompt) {
     const text = String(prompt || '');
     if (text.indexOf('cancel or leave') !== -1) return { text: '{"yes":false}', timings: {} };
-    if (text.indexOf('needs a moment') !== -1) return { text: '{"answer":"yes"}', timings: {} };
-    if (text.indexOf('need anything else') !== -1) return { text: '{"answer":"yes"}', timings: {} };
-    if (text.indexOf('goodbye') !== -1) return { text: '{"answer":"no"}', timings: {} };
-    return { text: '{"answer":"no"}', timings: {} };
+    var negative = text.indexOf('Is it true that') !== -1;
+    var positiveYes = text.indexOf('needs a moment') !== -1 || text.indexOf('need anything else') !== -1;
+    if (text.indexOf('goodbye') !== -1) positiveYes = false;
+    var answer = negative ? (positiveYes ? 'no' : 'yes') : (positiveYes ? 'yes' : 'no');
+    return { text: JSON.stringify({ answer: answer }), timings: {} };
   };
   try {
     const result = await Afrihelp.assessChat({

@@ -1,0 +1,12 @@
+{
+  "id": "35-closing-question-not-salute",
+  "title": "Anything else after steps, no goodbye yet",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Password reset worked", "time": "16:30" },
+    { "from": "you", "text": "Glad that worked. Is there anything else I can assist you with today?", "time": "16:31" }
+  ],
+  "expected": { "salutation": "missing", "further_assistance": "met" }
+}

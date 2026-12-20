@@ -1,0 +1,13 @@
+{
+  "id": "43-anything-else-okay-thanks-2",
+  "title": "Okay thanks after a second anything-else question",
+  "expected": "finished",
+  "expectedStage": "sign-off",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "Webmail opens now" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "Okay thanks" }
+  ]
+}

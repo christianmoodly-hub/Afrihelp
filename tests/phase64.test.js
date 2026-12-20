@@ -138,7 +138,7 @@ test('after anything-else, No thanks → sign-off', async function () {
   assert.match(result.draft, /thank you|take care|good day|lovely day/i);
 });
 
-test('after anything-else, Thanks → anything else again, not sign-off', async function () {
+test('after anything-else, Thanks → sign-off', async function () {
   const api = loadAfrihelp([
     'extension/lib/redact.js',
     'extension/lib/chat.js',
@@ -157,10 +157,9 @@ test('after anything-else, Thanks → anything else again, not sign-off', async 
     closing: true,
     closingAtClientCount: 2
   });
-  assert.equal(result.stage, 'closing');
+  assert.equal(result.stage, 'signoff');
   assert.equal(result.route, 'template');
-  assert.match(result.draft, /anything else/i);
-  assert.doesNotMatch(result.draft, /have a lovely day|take care/i);
+  assert.match(result.draft, /thank you|take care|good day|lovely day/i);
 });
 
 test('stale closing ask from storage with newer client message is treated as cleared', function () {

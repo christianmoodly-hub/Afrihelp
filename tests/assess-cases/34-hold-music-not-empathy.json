@@ -1,0 +1,12 @@
+{
+  "id": "34-hold-music-not-empathy",
+  "title": "Please hold is not empathy for the problem",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Calls drop after one minute", "time": "16:20" },
+    { "from": "you", "text": "Please hold while I open the ticket.", "time": "16:21" }
+  ],
+  "expected": { "empathy": "missing", "delay_cue": "met" }
+}

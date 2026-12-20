@@ -1,0 +1,12 @@
+{
+  "id": "26-anything-else-no-goodbye",
+  "title": "Anything-else line with no goodbye",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "The line is back", "time": "10:00" },
+    { "from": "you", "text": "Is there anything else I can help with today?", "time": "10:01" }
+  ],
+  "expected": { "salutation": "missing", "further_assistance": "met" }
+}

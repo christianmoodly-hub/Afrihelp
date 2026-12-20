@@ -1,0 +1,13 @@
+{
+  "id": "41-anything-else-sure-thanks",
+  "title": "Sure thanks after the anything-else question",
+  "expected": "finished",
+  "expectedStage": "sign-off",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The Wi-Fi password change worked" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "Sure thanks" }
+  ]
+}

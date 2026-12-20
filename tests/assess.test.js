@@ -200,7 +200,11 @@ test('assessChat maps per-item yes/no answers and keeps retention hidden', async
         salutation: 'say goodbye'
       }[id];
       if (text.indexOf(question) !== -1) {
-        return { text: JSON.stringify({ answer: answers[id] }), timings: { total_seconds: 0.2 } };
+        var answer = answers[id];
+        if (text.indexOf('Is it true that none') !== -1 || text.indexOf('do not finish') !== -1 || text.indexOf('does not say goodbye') !== -1 || text.indexOf('did not ask why') !== -1) {
+          answer = answer === 'yes' ? 'no' : answer === 'no' ? 'yes' : 'unclear';
+        }
+        return { text: JSON.stringify({ answer: answer }), timings: { total_seconds: 0.2 } };
       }
     }
     throw new Error('unexpected prompt: ' + text.slice(0, 80));

@@ -1,0 +1,12 @@
+{
+  "id": "25-greeting-no-goodbye",
+  "title": "Greeting only, no goodbye",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Hi, I need help", "time": "09:00" },
+    { "from": "you", "text": "Hello, how may I be of assistance today?", "time": "09:00" }
+  ],
+  "expected": { "salutation": "missing", "further_assistance": "missing" }
+}

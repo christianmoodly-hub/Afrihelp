@@ -1,0 +1,12 @@
+{
+  "id": "33-id-request-not-solution",
+  "title": "ID request is not a solution",
+  "accountVerified": false,
+  "cancelHint": false,
+  "mojoLink": null,
+  "messages": [
+    { "from": "client", "text": "Please update my debit order", "time": "16:10" },
+    { "from": "you", "text": "Please may I have your ID number so I can open the account?", "time": "16:11" }
+  ],
+  "expected": { "solution": "missing", "probing": "missing" }
+}
