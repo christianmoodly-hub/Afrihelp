@@ -1,0 +1,10 @@
+{
+  "id": "05-thanks-unclear",
+  "title": "Short thanks without saying they are done",
+  "expected": "thanks",
+  "messages": [
+    { "from": "client", "text": "Mailbox sending failed" },
+    { "from": "you", "text": "Please set SMTP to mail.afrihost.com on port 587 and try again." },
+    { "from": "client", "text": "Thanks so much" }
+  ]
+}

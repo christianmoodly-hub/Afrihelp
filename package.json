@@ -6,6 +6,7 @@
     "replay": "node tests/replay.js",
     "bench": "node tests/bench.js",
     "assess-bench": "node tests/assess-bench.js",
+    "intent-bench": "node tests/intent-bench.js",
     "knowledge": "node tools/build-knowledge.mjs"
   },
   "devDependencies": {

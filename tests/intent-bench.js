@@ -1,0 +1,103 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { loadAfrihelp, root } = require('./loadAfrihelp');
+
+const Afrihelp = loadAfrihelp([
+  'extension/lib/redact.js',
+  'extension/lib/ollama.js',
+  'extension/lib/intent.js'
+]);
+
+const casesDir = path.join(root, 'tests/intent-cases');
+
+function loadCases() {
+  return fs.readdirSync(casesDir)
+    .filter(function (name) { return name.endsWith('.json'); })
+    .sort()
+    .map(function (name) {
+      return JSON.parse(fs.readFileSync(path.join(casesDir, name), 'utf8'));
+    });
+}
+
+function argValue(flag) {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag && args[i + 1]) return args[i + 1];
+  }
+  return '';
+}
+
+function pad(value, width) {
+  var text = String(value == null ? '' : value);
+  while (text.length < width) text += ' ';
+  return text;
+}
+
+async function main() {
+  var model = argValue('--model') || 'llama3.2';
+  if (!Afrihelp.isLocalModel(model)) {
+    console.error(Afrihelp.CLOUD_REFUSAL);
+    process.exit(2);
+  }
+
+  var check = await Afrihelp.checkOllama({ model: model });
+  if (!check.ok) {
+    console.error(check.message || 'Ollama is not reachable at 127.0.0.1:11434.');
+    process.exit(2);
+  }
+  if (check.selectedKind === 'cloud') {
+    console.error(Afrihelp.CLOUD_REFUSAL);
+    process.exit(2);
+  }
+  if (check.selectedKind === 'not-installed') {
+    console.error('Model ' + model + ' is not installed locally. Run: ollama pull ' + model);
+    process.exit(2);
+  }
+
+  var cases = loadCases();
+  var agree = 0;
+  var byIntent = {};
+
+  console.log('Intent bench · model ' + model + ' · ' + cases.length + ' cases');
+  console.log('');
+
+  for (var i = 0; i < cases.length; i++) {
+    var fixture = cases[i];
+    var started = Date.now();
+    var result = await Afrihelp.classifyReplyIntent({
+      messages: fixture.messages || [],
+      stage: 'solving',
+      model: model,
+      num_ctx: 4096,
+      keep_alive: '30m'
+    });
+    var elapsed = Date.now() - started;
+    var got = result.intent || '(none)';
+    var want = fixture.expected;
+    var ok = got === want;
+    if (ok) agree += 1;
+    if (!byIntent[want]) byIntent[want] = { agree: 0, total: 0 };
+    byIntent[want].total += 1;
+    if (ok) byIntent[want].agree += 1;
+    console.log(
+      pad(fixture.id, 28) +
+      pad(got, 14) +
+      pad(ok ? 'ok' : 'want ' + want, 16) +
+      elapsed + 'ms'
+    );
+  }
+
+  console.log('');
+  console.log('Agreement: ' + agree + '/' + cases.length);
+  Object.keys(byIntent).sort().forEach(function (intent) {
+    var row = byIntent[intent];
+    console.log(pad(intent, 16) + row.agree + '/' + row.total);
+  });
+}
+
+main().catch(function (error) {
+  console.error(error && error.stack ? error.stack : error);
+  process.exit(1);
+});

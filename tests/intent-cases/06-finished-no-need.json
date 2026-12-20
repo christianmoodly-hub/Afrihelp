@@ -1,0 +1,10 @@
+{
+  "id": "06-finished-no-need",
+  "title": "Client says they need nothing more",
+  "expected": "finished",
+  "messages": [
+    { "from": "client", "text": "Port-in is complete now" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "Nothing else, I am sorted" }
+  ]
+}

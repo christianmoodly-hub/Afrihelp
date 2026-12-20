@@ -59,7 +59,8 @@
     transcript: null, suggesting: false, suggestStatus: '', drafts: [], help: [], localHits: [], noRecord: false,
     previewSources: null, writingSince: null, firstTokenSeconds: null, lowConfidence: false,
     modelNote: '', suggestError: '', mojoSummary: '', connection: null, debug: null,
-    assessing: false, assessStatus: '', assessError: '', assessResult: null, assessAgentCount: 0
+    assessing: false, assessStatus: '', assessError: '', assessResult: null, assessAgentCount: 0,
+    replyIntent: null, intentNote: ''
   };
   var QUICK_MACROS = [
     { id: 'hold', label: 'Please hold', text: 'Please bear with me for a moment while I check this.' },
@@ -576,6 +577,17 @@
     return '<p class="muted" id="statusLine">' + esc(bits.join(' · ')) + '</p>' + mojoStatusHtml();
   }
 
+  function intentOverrideHtml() {
+    if (!ui.replyIntent && !ui.intentNote) return '';
+    var label = ui.intentNote || (ui.replyIntent ? 'Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent) : '');
+    return '<p class="muted" id="intentNote">' + esc(label) + '</p>' +
+      '<div class="row">' +
+      '<button class="btn small" data-act="intent-override" data-mode="solving">Still solving</button>' +
+      '<button class="btn small" data-act="intent-override" data-mode="ask">Ask anything else</button>' +
+      '<button class="btn small" data-act="intent-override" data-mode="signoff">Sign off</button>' +
+      '</div>';
+  }
+
   function suggestionInner() {
     var streaming = ui.suggesting && ui.drafts.length;
     var simple = settings.simpleView !== false;
@@ -591,6 +603,7 @@
       }
       if (ui.assessing) parts.push('<p class="muted">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p>');
       if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
+      parts.push(intentOverrideHtml());
       ui.drafts.forEach(function (draft, index) {
         parts.push('<div class="draft"><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
           '<div class="row"><button class="btn primary" data-act="copydraft" data-i="' + index + '">Copy</button>' +
@@ -629,6 +642,7 @@
     }
     if (ui.modelNote) parts.push('<p class="muted">' + esc(ui.modelNote) + '</p>');
     if (ui.mojoSummary) parts.push('<p class="muted">' + esc(ui.mojoSummary) + '</p>');
+    parts.push(intentOverrideHtml());
     ui.drafts.forEach(function (draft, index) {
       var badge = draft.instant ? ' <span class="badge ok">Instant</span>' : '';
       parts.push('<div class="draft"><b>' + esc(draft.label || 'Draft') + badge + '</b><p>' + esc(draft.text).replace(/\n/g, '<br>') + '</p>' +
@@ -695,6 +709,11 @@
     var link = linkedForActive();
     lines.push('Mojo linked: ' + (link ? ('yes via ' + (link.via || 'agent')) : 'no'));
     if (debug.filterFallback) lines.push('Help-avoidance filter: fell back to checking template');
+    if (debug.replyIntent) lines.push('Reply intent: ' + debug.replyIntent);
+    if (debug.intentSkipped) lines.push('Reply intent: skipped');
+    if (debug.intentFallback) lines.push('Reply intent: fell back to new_question');
+    lines.push('repeat_guard: ' + (debug.repeat_guard || 'off'));
+    if (debug.productFix) lines.push('Product package wording: corrected');
     Object.keys(mojoSnapshot || {}).forEach(function (kind) {
       var item = mojoSnapshot[kind];
       if (!item) return;
@@ -919,7 +938,8 @@
       transcript: null, drafts: [], help: [], localHits: [], suggestError: '', modelNote: '', mojoSummary: '',
       noRecord: false, suggesting: false, suggestStatus: '', chatTitle: '', chatId: '', debug: null,
       previewSources: null, firstTokenSeconds: null, lastClientKey: '', lowConfidence: false,
-      assessResult: null, assessError: '', assessStatus: '', assessAgentCount: 0
+      assessResult: null, assessError: '', assessStatus: '', assessAgentCount: 0,
+      replyIntent: null, intentNote: ''
     };
   }
   function ensureContexts() {
@@ -950,7 +970,9 @@
       assessResult: ui.assessResult,
       assessError: ui.assessError || '',
       assessStatus: ui.assessStatus || '',
-      assessAgentCount: ui.assessAgentCount || 0
+      assessAgentCount: ui.assessAgentCount || 0,
+      replyIntent: ui.replyIntent || null,
+      intentNote: ui.intentNote || ''
     };
   }
   function loadContext(index) {
@@ -974,6 +996,8 @@
     ui.assessError = ctx.assessError || '';
     ui.assessStatus = ctx.assessStatus || '';
     ui.assessAgentCount = ctx.assessAgentCount || 0;
+    ui.replyIntent = ctx.replyIntent || null;
+    ui.intentNote = ctx.intentNote || '';
     ui.assessing = false;
     ui.writingSince = null;
   }
@@ -1396,6 +1420,8 @@
     ui.suggestStatus = 'Llama is writing a reply from this chat…';
     ui.suggestError = '';
     ui.modelNote = '';
+    ui.replyIntent = null;
+    ui.intentNote = '';
     ui.drafts = [];
     ui.localHits = [];
     ui.noRecord = false;
@@ -1458,6 +1484,10 @@
     ui.lowConfidence = !!response.lowConfidence;
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
+    ui.replyIntent = response.replyIntent || null;
+    ui.intentNote = ui.replyIntent
+      ? ('Client seems to be: ' + Afrihelp.intentLabel(ui.replyIntent))
+      : '';
     var timings = response.timings || {};
     if (ui.firstTokenSeconds != null) timings.first_token_seconds = ui.firstTokenSeconds;
     ui.debug = {
@@ -1471,7 +1501,12 @@
       timings: timings,
       filterFallback: !!response.filterFallback,
       mojoLinked: !!mojo.linked,
-      mojoVia: mojo.via || ''
+      mojoVia: mojo.via || '',
+      replyIntent: response.replyIntent || null,
+      intentSkipped: !!response.intentSkipped,
+      intentFallback: !!response.intentFallback,
+      repeat_guard: response.repeatGuard || 'off',
+      productFix: !!response.productFix
     };
     if (response.draft) {
       var sources = (ui.help || []).map(function (article) { return article.title; });
@@ -1499,6 +1534,15 @@
     }
     else if (action === 'check-scorecard') {
       runAssess();
+    }
+    else if (action === 'intent-override') {
+      var mode = el.getAttribute('data-mode');
+      if (mode === 'signoff') chat.closing = 'signoff';
+      else if (mode === 'ask') chat.closing = 'ask';
+      else chat.closing = false;
+      save();
+      render();
+      if (ui.transcript && ui.transcript.ok) runSuggest();
     }
     else if (action === 'linkmojo') {
       readMojo().then(function (mojo) {

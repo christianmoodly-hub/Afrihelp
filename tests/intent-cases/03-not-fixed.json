@@ -1,0 +1,10 @@
+{
+  "id": "03-not-fixed",
+  "title": "Client says the steps did not work",
+  "expected": "not_fixed",
+  "messages": [
+    { "from": "client", "text": "Fibre is offline" },
+    { "from": "you", "text": "Please reboot the ONT for 30 seconds and tell me if the lights recover." },
+    { "from": "client", "text": "I did that and it is still offline, the LOS light is still red" }
+  ]
+}

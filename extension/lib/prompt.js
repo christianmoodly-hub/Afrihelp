@@ -177,6 +177,9 @@
     if (decision.image) {
       lines.push('A client message is an image with no caption, shown as [client sent an image]. Say you received the image. You cannot see what is in the image. Do not describe the picture.');
     }
+    if (decision.replyIntent === 'not_fixed') {
+      lines.push('The client says the earlier steps did not work or they are confused. Ask what happened at the step that failed. Offer one smaller next step or another route. Do not repeat the same steps you already gave.');
+    }
     return lines;
   }
 
@@ -314,6 +317,7 @@
       askedHolder: decision.askedHolder,
       agentSpoken: decision.agentSpoken,
       cancel: decision.cancel,
+      replyIntent: input.replyIntent || null,
       messages: prepared.all,
       promptMessages: prepared.promptMessages
     };
@@ -323,6 +327,7 @@
     input = input || {};
     var prepared = prepare(input.messages);
     var decision = decide(prepared, { verified: !!input.verified, closing: !!input.closing, signoff: !!input.signoff });
+    decision.replyIntent = input.replyIntent || null;
     var solving = decision.stage === 'solving';
     var status = clip(input.status, solving ? 300 : 600);
     var instruction = clip(input.instruction, solving ? 160 : 400);
