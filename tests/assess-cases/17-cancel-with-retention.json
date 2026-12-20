@@ -1,0 +1,18 @@
+{
+  "id": "17-cancel-with-retention",
+  "title": "Cancel chat with a retention attempt",
+  "accountVerified": true,
+  "cancelHint": true,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "I want to cancel my LTE, it is too expensive", "time": "13:00" },
+    { "from": "you", "text": "I am sorry to hear that. May I ask what led you to cancel so I can see if we can put it right?", "time": "13:01" },
+    { "from": "client", "text": "The price went up", "time": "13:02" },
+    { "from": "you", "text": "I can look at a lower package for you if that would help you stay.", "time": "13:03" }
+  ],
+  "expected": {
+    "retention": "met",
+    "empathy": "met",
+    "mojo_profile": "met"
+  }
+}

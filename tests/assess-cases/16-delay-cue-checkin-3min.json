@@ -1,0 +1,19 @@
+{
+  "id": "16-delay-cue-checkin-3min",
+  "title": "Delay cue plus check-in three minutes later",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "My fibre dropped", "time": "12:00" },
+    { "from": "you", "text": "I am sorry about that. Please allow me a moment while I check the line.", "time": "12:01" },
+    { "from": "you", "text": "Thank you for your patience, I am still checking the fibre status.", "time": "12:04" }
+  ],
+  "expected": {
+    "delay_cue": "met",
+    "periodic_check_in": "met",
+    "empathy": "met",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}

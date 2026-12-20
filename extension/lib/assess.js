@@ -7,6 +7,8 @@
   var CLIENT_CTX = 120;
   var GROUP_PREDICT = 150;
   var RETRY_PREDICT = 120;
+  var VERIFY_PREDICT = 12;
+  var CLOSING_EVIDENCE = 3;
 
   var GROUPS = {
     opening: [
@@ -68,7 +70,7 @@
       group: 'opening',
       judge: 'model',
       label: 'Retention',
-      qa: 'If the client asked to cancel their own service, found out why and tried to retain them. Answer na when the client never asked to cancel.'
+      qa: 'The client asked to cancel their own service. The agent found out why and tried to retain them.'
     },
     technical_accuracy: {
       group: 'troubleshooting',
@@ -110,13 +112,13 @@
       group: 'closing',
       judge: 'model',
       label: 'Further assistance',
-      qa: 'Asked if there is anything else they can help with.'
+      qa: 'Asked whether the client needs anything else (for example is there anything else I can help with). A greeting that asks how they can help at the start is not further assistance.'
     },
     salutation: {
       group: 'closing',
       judge: 'model',
       label: 'Closing salutation',
-      qa: 'Closed with a pleasantry and salutation.'
+      qa: 'Ended the conversation politely with a goodbye (for example take care, have a nice day, thank you for contacting us as a closing). A greeting or asking how they can help is not a closing salutation.'
     }
   };
 
@@ -339,14 +341,15 @@
       'If you are not sure, answer missing.',
       'Reply with JSON only: {"items":[{"id":"empathy","verdict":"met|missing|na","evidence":"A3"}]}',
       'Use only these ids: ' + ids.join(', ') + '.',
-      'na is allowed only for retention.',
-      'Cite evidence as A1, A2, … from the agent messages. Never cite bot or client lines.'
+      'Do not answer na. Cite evidence as A1, A2, … from the agent messages. Never cite bot or client lines.'
     ];
+    if (groupName === 'Closing') {
+      lines.push('Judge only the agent messages listed below (the last few).');
+      lines.push('salutation: met only if one message ends the conversation politely (goodbye, take care, have a nice day). A greeting or "how may I help" is not a salutation.');
+      lines.push('further_assistance: met only if one message asks whether the client needs anything else. A first greeting is not further assistance.');
+    }
     if (extras.accountVerified != null) {
       lines.push('Account verified toggle: ' + (extras.accountVerified ? 'yes' : 'no') + '.');
-    }
-    if (extras.cancelHint != null) {
-      lines.push('Cancel intent detected by code: ' + (extras.cancelHint ? 'yes' : 'no') + '.');
     }
     lines.push('QA wording:');
     ids.forEach(function (id) {
@@ -361,11 +364,146 @@
   function shorterPrompt(groupName, ids, evidenceBlock) {
     return [
       'Grade these QA ids: ' + ids.join(', ') + '.',
-      'JSON only: {"items":[{"id":"…","verdict":"met|missing|na","evidence":"A1"}]}',
-      'met needs a real An cite. na only for retention. Else missing.',
+      'JSON only: {"items":[{"id":"…","verdict":"met|missing","evidence":"A1"}]}',
+      'met needs a real An cite. Else missing. Do not answer na.',
       'Group ' + groupName + ' messages:',
       evidenceBlock
     ].join('\n');
+  }
+
+  function parseSupportsJson(text) {
+    var raw = String(text || '').trim();
+    var start = raw.indexOf('{');
+    var end = raw.lastIndexOf('}');
+    if (start === -1 || end === -1 || end < start) throw new Error('no-json');
+    var parsed = JSON.parse(raw.slice(start, end + 1));
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.supports !== 'boolean') throw new Error('shape');
+    return !!parsed.supports;
+  }
+
+  function parseYesNoJson(text) {
+    var raw = String(text || '').trim();
+    var start = raw.indexOf('{');
+    var end = raw.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        var parsed = JSON.parse(raw.slice(start, end + 1));
+        if (parsed && typeof parsed.yes === 'boolean') return parsed.yes;
+        if (parsed && typeof parsed.cancel === 'boolean') return parsed.cancel;
+      } catch (error) {}
+    }
+    var lower = raw.toLowerCase();
+    if (/^\s*y(es)?\b/.test(lower) || /"yes"\s*:\s*true/.test(lower)) return true;
+    if (/^\s*n(o)?\b/.test(lower) || /"yes"\s*:\s*false/.test(lower)) return false;
+    throw new Error('bad-yesno');
+  }
+
+  async function verifyMetEvidence(settings, item, evidence, onProgress) {
+    if (!item || item.verdict !== 'met' || !item.evidence) return item;
+    var meta = ITEM_META[item.id];
+    if (!meta || meta.judge !== 'model') return item;
+    var snippet = evidenceSnippet(evidence, item.evidence);
+    if (!snippet) {
+      return { id: item.id, verdict: 'unsure', evidence: item.evidence, reason: 'verify-no-snippet', note: item.note || '' };
+    }
+    if (onProgress) onProgress('Checking citation for ' + (meta.label || item.id) + '…');
+    var prompt = [
+      'QA item definition: ' + meta.qa,
+      'Cited agent message: "' + snippet + '"',
+      'Does this one message clearly satisfy the QA item?',
+      'Reply with JSON only: {"supports":true} or {"supports":false}'
+    ].join('\n');
+    try {
+      var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
+        temperature: 0,
+        num_predict: VERIFY_PREDICT,
+        format: 'json',
+        stream: false,
+        allowEmpty: true
+      }), 'Answer with JSON only.', prompt);
+      var supports = parseSupportsJson(result && result.text);
+      if (!supports) {
+        return {
+          id: item.id,
+          verdict: 'unsure',
+          evidence: item.evidence,
+          reason: 'verify-rejected',
+          note: 'Citation did not support the claim'
+        };
+      }
+      return item;
+    } catch (error) {
+      return {
+        id: item.id,
+        verdict: 'unsure',
+        evidence: item.evidence,
+        reason: 'verify-failed',
+        note: 'Could not verify the citation'
+      };
+    }
+  }
+
+  function clientMessageBlock(messages, maxChars) {
+    maxChars = maxChars || 800;
+    var lines = [];
+    var size = 0;
+    (messages || []).forEach(function (message) {
+      if (!message || message.from !== 'client' || message.system) return;
+      var text = clip(message.text, 200);
+      if (!text) return;
+      var line = 'Client: ' + text;
+      if (size + line.length + 1 > maxChars) return;
+      lines.push(line);
+      size += line.length + 1;
+    });
+    return lines.join('\n') || '(none)';
+  }
+
+  async function clientWantsCancel(settings, messages, onProgress) {
+    if (onProgress) onProgress('Checking cancel intent…');
+    var prompt = [
+      'Did the client say they want to cancel or leave the service?',
+      'Reply with JSON only: {"yes":true} or {"yes":false}',
+      'Client messages:',
+      clientMessageBlock(messages)
+    ].join('\n');
+    try {
+      var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
+        temperature: 0,
+        num_predict: VERIFY_PREDICT,
+        format: 'json',
+        stream: false,
+        allowEmpty: true
+      }), 'Answer with JSON only.', prompt);
+      return parseYesNoJson(result && result.text);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function evidenceStats(messages, evidence) {
+    var agent = 0;
+    var client = 0;
+    var bot = 0;
+    (messages || []).forEach(function (message) {
+      if (!message || message.system || message.keepalive) return;
+      if (message.from === 'you') agent += 1;
+      else if (message.from === 'client') client += 1;
+      else if (message.from === 'bot') bot += 1;
+    });
+    return {
+      agentAssessed: (evidence || []).length,
+      agentTotal: agent,
+      botSkipped: bot,
+      clientCount: client
+    };
+  }
+
+  function seenLine(stats) {
+    stats = stats || {};
+    return 'Assessed ' + (stats.agentAssessed || 0) + ' agent messages. ' +
+      (stats.botSkipped || 0) + ' earlier outgoing messages were treated as the AI intake and not counted. ' +
+      (stats.clientCount || 0) + ' client messages were used as context.';
   }
 
   function assessMojoProfile(input) {
@@ -390,16 +528,37 @@
     };
   }
 
-  function assessPeriodicCheckIn(delayCueId, evidence) {
-    if (!delayCueId) {
+  // cue: string id (legacy = treat as met) or { verdict, evidence }
+  function assessPeriodicCheckIn(cue, evidence) {
+    var cueVerdict = 'missing';
+    var delayCueId = '';
+    if (cue && typeof cue === 'object') {
+      cueVerdict = String(cue.verdict || 'missing').toLowerCase();
+      delayCueId = String(cue.evidence || cue.id || '');
+    } else {
+      delayCueId = String(cue || '');
+      cueVerdict = delayCueId ? 'met' : 'missing';
+    }
+
+    if (cueVerdict === 'unsure') {
       return {
         id: 'periodic_check_in',
-        verdict: 'missing',
+        verdict: 'unsure',
+        evidence: delayCueId || '',
+        reason: 'delay-cue-unsure',
+        note: 'Delay cue was not sure, so check-in cannot be graded'
+      };
+    }
+    if (cueVerdict === 'missing' || cueVerdict === 'na' || !delayCueId) {
+      return {
+        id: 'periodic_check_in',
+        verdict: 'na',
         evidence: '',
         reason: '',
         note: 'No delay cue to check against'
       };
     }
+
     var list = evidence || [];
     var cueIndex = -1;
     for (var i = 0; i < list.length; i++) {
@@ -572,12 +731,15 @@
 
   async function assessChat(input) {
     input = input || {};
-    var packed = collectAgentEvidence(input.messages || [], {
+    var messages = input.messages || [];
+    var packed = collectAgentEvidence(messages, {
       maxMessages: input.maxMessages || MAX_AGENT,
       maxChars: input.maxChars || MAX_CHARS
     });
     var evidence = packed.evidence;
     var evidenceBlock = formatEvidenceBlock(evidence);
+    var closingEvidence = evidence.slice(Math.max(0, evidence.length - CLOSING_EVIDENCE));
+    var closingBlock = formatEvidenceBlock(closingEvidence);
     var settings = {
       model: input.model || 'llama3.2',
       num_ctx: input.num_ctx || 4096,
@@ -589,45 +751,77 @@
     var modelItems = [];
     var groupTimings = {};
     var onProgress = input.onProgress;
+    var cancelApplies = false;
+    var verifyCount = 0;
+    var stats = evidenceStats(messages, evidence);
 
     if (!evidence.length) {
+      cancelApplies = await clientWantsCancel(settings, messages, onProgress);
       MODEL_ITEMS.forEach(function (id) {
+        if (id === 'retention' && !cancelApplies) {
+          modelItems.push({ id: id, verdict: 'na', evidence: '', reason: '', note: 'Client did not ask to cancel' });
+          return;
+        }
         modelItems.push({
           id: id,
-          verdict: id === 'retention' && !input.cancelHint ? 'na' : 'missing',
+          verdict: 'missing',
           evidence: '',
           reason: '',
           note: 'No agent messages'
         });
       });
     } else {
-      var opening = await callGroup(settings, 'Opening', GROUPS.opening, evidenceBlock, {
+      cancelApplies = await clientWantsCancel(settings, messages, onProgress);
+      var openingIds = GROUPS.opening.filter(function (id) {
+        return id !== 'retention' || cancelApplies;
+      });
+      var opening = await callGroup(settings, 'Opening', openingIds, evidenceBlock, {
         evidenceIds: packed.ids,
-        accountVerified: !!input.accountVerified,
-        cancelHint: !!input.cancelHint
+        accountVerified: !!input.accountVerified
       }, onProgress);
       var troubleshooting = await callGroup(settings, 'Troubleshooting', GROUPS.troubleshooting, evidenceBlock, {
         evidenceIds: packed.ids
       }, onProgress);
-      var closing = await callGroup(settings, 'Closing', GROUPS.closing, evidenceBlock, {
-        evidenceIds: packed.ids
+      var closing = await callGroup(settings, 'Closing', GROUPS.closing, closingBlock, {
+        evidenceIds: closingEvidence.map(function (item) { return item.id; })
       }, onProgress);
       modelItems = opening.items.concat(troubleshooting.items, closing.items);
+      if (!cancelApplies) {
+        modelItems.push({
+          id: 'retention',
+          verdict: 'na',
+          evidence: '',
+          reason: '',
+          note: 'Client did not ask to cancel'
+        });
+      }
       groupTimings = {
         opening: opening.timings,
         troubleshooting: troubleshooting.timings,
         closing: closing.timings
       };
+
+      var verified = [];
+      for (var v = 0; v < modelItems.length; v++) {
+        var before = modelItems[v];
+        if (before.verdict === 'met' && ITEM_META[before.id] && ITEM_META[before.id].judge === 'model') {
+          verifyCount += 1;
+          verified.push(await verifyMetEvidence(settings, before, evidence, onProgress));
+        } else {
+          verified.push(before);
+        }
+      }
+      modelItems = verified;
     }
 
-    var delayCue = '';
+    var delayCueItem = null;
     modelItems.forEach(function (item) {
-      if (item.id === 'delay_cue' && item.verdict === 'met' && item.evidence) delayCue = item.evidence;
+      if (item.id === 'delay_cue') delayCueItem = item;
     });
 
     var code = [
       assessMojoProfile(input),
-      assessPeriodicCheckIn(delayCue, evidence)
+      assessPeriodicCheckIn(delayCueItem || { verdict: 'missing', evidence: '' }, evidence)
     ];
     var items = code.concat(modelItems, manualItems());
     items = items.map(function (item) {
@@ -651,6 +845,10 @@
       evidence: evidence,
       summary: summary,
       summaryLine: simpleSummaryLine(summary),
+      seenLine: seenLine(stats),
+      stats: stats,
+      cancelApplies: cancelApplies,
+      verifyCount: verifyCount,
       groupTimings: groupTimings,
       capped: packed
     };
@@ -697,6 +895,10 @@
   root.Afrihelp.applyOverrides = applyOverrides;
   root.Afrihelp.summarizeScorecard = summarizeScorecard;
   root.Afrihelp.simpleSummaryLine = simpleSummaryLine;
+  root.Afrihelp.seenLine = seenLine;
+  root.Afrihelp.verifyMetEvidence = verifyMetEvidence;
+  root.Afrihelp.clientWantsCancel = clientWantsCancel;
+  root.Afrihelp.parseSupportsJson = parseSupportsJson;
   root.Afrihelp.assessChat = assessChat;
   root.Afrihelp.clientFinished = clientFinished;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

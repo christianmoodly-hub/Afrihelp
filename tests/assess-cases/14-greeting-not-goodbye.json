@@ -1,0 +1,18 @@
+{
+  "id": "14-greeting-not-goodbye",
+  "title": "Greeting mistaken for a goodbye",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "Hi there", "time": "10:00" },
+    { "from": "you", "text": "Hello, how may I be of assistance today?", "time": "10:00" },
+    { "from": "client", "text": "Just saying hello", "time": "10:01" }
+  ],
+  "expected": {
+    "salutation": "missing",
+    "further_assistance": "missing",
+    "retention": "na",
+    "mojo_profile": "met"
+  }
+}
