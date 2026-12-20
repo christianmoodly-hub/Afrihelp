@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { loadAfrihelp, root } = require('./loadAfrihelp');
+const { splitIntentOllama } = require('./mockIntent');
 
 const Afrihelp = loadAfrihelp([
   'extension/lib/redact.js',
@@ -87,14 +88,9 @@ test('live scenario: wifi after anything-else drafts solving, not the template',
     'extension/lib/intent.js'
   ]);
   const queue = [
-    { text: '{"intent":"new_question"}', timings: {} },
     { text: 'Please tell me whether the Wi-Fi light on the router is on, and I will take the next step.', timings: {} }
   ];
-  api.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'offered_more_help', intent: 'new_question', queue: queue });
   api.retrieve = function () {
     return [{ title: 'Wi-Fi help', url: 'https://help.afrihost.com/example', score: 12, text: 'Check the Wi-Fi light.' }];
   };
@@ -128,9 +124,7 @@ test('after anything-else, No thanks → sign-off', async function () {
     'extension/lib/ollama.js',
     'extension/lib/intent.js'
   ]);
-  api.callOllama = async function () {
-    return { text: '{"intent":"finished"}', timings: {} };
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'offered_more_help', intent: 'finished' });
   const suggestApi = loadSuggest(api);
   const result = await suggestApi.suggest({
     messages: wifiChat.slice(0, 4).concat([{ from: 'client', text: 'No thanks' }]),
@@ -154,9 +148,7 @@ test('after anything-else, Thanks → anything else again, not sign-off', async 
     'extension/lib/ollama.js',
     'extension/lib/intent.js'
   ]);
-  api.callOllama = async function () {
-    return { text: '{"intent":"thanks"}', timings: {} };
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'offered_more_help', intent: 'thanks' });
   const suggestApi = loadSuggest(api);
   const result = await suggestApi.suggest({
     messages: wifiChat.slice(0, 4).concat([{ from: 'client', text: 'Thanks' }]),
@@ -196,15 +188,9 @@ test('Check scorecard path: new unanswered client problem keeps solving via inte
   // applyClosingFromAssess classifies first; when intent is new_question it clears
   // closing and only then runs suggest (which classifies again + drafts).
   const queue = [
-    { text: '{"intent":"new_question"}', timings: {} },
-    { text: '{"intent":"new_question"}', timings: {} },
     { text: 'Please say whether the Wi-Fi light is red or green.', timings: {} }
   ];
-  api.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
-  };
+  api.callOllama = splitIntentOllama({ agentState: 'offered_more_help', intent: 'new_question', queue: queue });
   api.retrieve = function () {
     return [{ title: 'Wi-Fi', url: 'https://help.afrihost.com/example', score: 12, text: 'Check lights.' }];
   };

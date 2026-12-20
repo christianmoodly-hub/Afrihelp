@@ -66,9 +66,18 @@ npm run assess-bench -- --model llama3.2
 
 Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses non-local models with the same cloud guard as chat, and prints per-item agreement plus group timing.
 
-## Reply intent (Phase 6.1)
+## Reply intent (Phase 6.1, split in 6.6)
 
-Before drafting in `solving` / `verified` / `takeover` when the latest message is from the client, Afrihelp classifies `{"intent":"new_question|not_fixed|thanks|finished"}` with a tiny local JSON call (no phrase lists). `thanks` uses the anything-else template; `finished` uses the sign-off template. Local accuracy bench:
+Before drafting in `solving` / `verified` / `takeover` when the latest message is from the client, Afrihelp runs two tiny local JSON calls (no phrase lists):
+
+1. **Step A** on the agent’s last message plus the client’s reply: `{"agent_state":"still_working|asked_client_something|gave_answer|offered_more_help"}`. If the agent is still working or asked the client something, the intent is `new_question` and step B is skipped.
+2. **Step B** (only after `gave_answer` or `offered_more_help`): `{"intent":"new_question|not_fixed|thanks|finished"}`.
+
+`thanks` uses the anything-else template. `finished` uses the sign-off template only when step A said the problem was handled (`gave_answer` or `offered_more_help`). Unknown output falls back to `new_question`.
+
+The agent can override with **Still solving**, **Ask anything else**, or **Sign off**. That choice is stored as `intentOverride` (`atClientCount` + intent, no text) until the client speaks again.
+
+Local accuracy bench (reports A and B separately):
 
 ```bash
 npm run intent-bench

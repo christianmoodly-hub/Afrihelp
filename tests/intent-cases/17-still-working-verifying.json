@@ -1,0 +1,12 @@
+{
+  "id": "17-still-working-verifying",
+  "title": "Alright while the agent is still verifying",
+  "expected": "new_question",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "I cannot log into ClientZone" },
+    { "from": "you", "text": "Thank you. I'm verifying the account now and will update you shortly." },
+    { "from": "client", "text": "Alright" }
+  ]
+}

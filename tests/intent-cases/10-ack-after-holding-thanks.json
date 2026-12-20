@@ -1,0 +1,12 @@
+{
+  "id": "10-ack-after-holding-thanks",
+  "title": "Thanks while the agent is still checking",
+  "expected": "new_question",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "The mailbox password reset email never arrived" },
+    { "from": "you", "text": "Thank you. I'm checking the mailbox on my side now." },
+    { "from": "client", "text": "Thanks" }
+  ]
+}

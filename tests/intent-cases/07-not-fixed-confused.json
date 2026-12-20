@@ -2,6 +2,8 @@
   "id": "07-not-fixed-confused",
   "title": "Client is confused by the steps",
   "expected": "not_fixed",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
   "messages": [
     { "from": "client", "text": "I cannot find Usage in ClientZone" },
     { "from": "you", "text": "Open ClientZone, choose the package, then open Usage on the left." },

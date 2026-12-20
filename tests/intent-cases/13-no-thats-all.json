@@ -1,0 +1,12 @@
+{
+  "id": "13-no-thats-all",
+  "title": "No that's all after the anything-else line",
+  "expected": "finished",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The hosting login works now" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "No that's all" }
+  ]
+}

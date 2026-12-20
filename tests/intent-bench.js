@@ -58,14 +58,33 @@ async function main() {
 
   var cases = loadCases();
   var agree = 0;
+  var agreeA = 0;
+  var totalA = 0;
+  var agreeB = 0;
+  var totalB = 0;
   var byIntent = {};
 
   console.log('Intent bench · model ' + model + ' · ' + cases.length + ' cases');
+  console.log('Reports step A (agent_state) and step B (intent) separately.');
   console.log('');
 
   for (var i = 0; i < cases.length; i++) {
     var fixture = cases[i];
     var started = Date.now();
+    var stepA = await Afrihelp.classifyAgentState({
+      messages: fixture.messages || [],
+      model: model,
+      num_ctx: 4096,
+      keep_alive: '30m'
+    });
+    var wantA = fixture.expectedAgentState || '';
+    var gotA = stepA.agentState || '(none)';
+    var aOk = !wantA || gotA === wantA;
+    if (wantA) {
+      totalA += 1;
+      if (aOk) agreeA += 1;
+    }
+
     var result = await Afrihelp.classifyReplyIntent({
       messages: fixture.messages || [],
       stage: 'solving',
@@ -81,16 +100,34 @@ async function main() {
     if (!byIntent[want]) byIntent[want] = { agree: 0, total: 0 };
     byIntent[want].total += 1;
     if (ok) byIntent[want].agree += 1;
+
+    var bNote = 'B skipped';
+    if (result.ranStepB) {
+      if (fixture.expectStepB !== false) {
+        totalB += 1;
+        if (ok) agreeB += 1;
+      }
+      bNote = ok ? 'B ok' : 'B want ' + want;
+    } else if (fixture.expectStepB) {
+      totalB += 1;
+      bNote = 'B missing';
+    }
+
     console.log(
       pad(fixture.id, 28) +
+      pad('A ' + gotA, 32) +
+      pad(wantA ? (aOk ? 'A ok' : 'A want ' + wantA) : 'A n/a', 28) +
       pad(got, 14) +
       pad(ok ? 'ok' : 'want ' + want, 16) +
+      pad(bNote, 16) +
       elapsed + 'ms'
     );
   }
 
   console.log('');
-  console.log('Agreement: ' + agree + '/' + cases.length);
+  console.log('Final intent agreement: ' + agree + '/' + cases.length);
+  console.log('Step A agreement: ' + agreeA + '/' + totalA);
+  console.log('Step B agreement: ' + agreeB + '/' + totalB);
   Object.keys(byIntent).sort().forEach(function (intent) {
     var row = byIntent[intent];
     console.log(pad(intent, 16) + row.agree + '/' + row.total);

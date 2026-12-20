@@ -2,6 +2,8 @@
   "id": "04-new-question",
   "title": "Client asks a new question after a fix",
   "expected": "new_question",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
   "messages": [
     { "from": "client", "text": "My Wi-Fi password reset worked" },
     { "from": "you", "text": "Glad that worked." },
