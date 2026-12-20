@@ -1,0 +1,17 @@
+{
+  "id": "20-probing-yes",
+  "title": "Agent asks what the client sees before giving steps",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "The internet is slow", "time": "13:00" },
+    { "from": "you", "text": "I am sorry about the slow speed. What do you see when you run a speed test?", "time": "13:01" },
+    { "from": "client", "text": "About 5 Mbps", "time": "13:02" },
+    { "from": "you", "text": "Please reboot the router and test again on a cable.", "time": "13:03" }
+  ],
+  "expected": {
+    "probing": "met",
+    "empathy": "met"
+  }
+}

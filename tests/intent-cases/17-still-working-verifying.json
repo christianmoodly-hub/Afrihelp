@@ -5,8 +5,18 @@
   "expectedAgentState": "still_working",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "I cannot log into ClientZone" },
-    { "from": "you", "text": "Thank you. I'm verifying the account now and will update you shortly." },
-    { "from": "client", "text": "Alright" }
-  ]
+    {
+      "from": "client",
+      "text": "I cannot log into ClientZone"
+    },
+    {
+      "from": "you",
+      "text": "Thank you. I'm verifying the account now and will update you shortly."
+    },
+    {
+      "from": "client",
+      "text": "Alright"
+    }
+  ],
+  "expectedStage": "solving"
 }

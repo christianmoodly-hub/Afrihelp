@@ -68,46 +68,14 @@ test('verify rejects a greeting cited as salutation', async function () {
 });
 
 test('live-like chat: greeting not salutation, further assistance met, delay+check-in, retention na', async function () {
-  const queue = [
-    { text: '{"yes":false}', timings: {} },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'empathy', verdict: 'missing', evidence: '' },
-          { id: 'delay_cue', verdict: 'met', evidence: 'A2' },
-          { id: 'validate_client_product', verdict: 'missing', evidence: '' }
-        ]
-      }),
-      timings: {}
-    },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'probing', verdict: 'missing', evidence: '' },
-          { id: 'solution', verdict: 'missing', evidence: '' },
-          { id: 'first_contact_resolution', verdict: 'missing', evidence: '' }
-        ]
-      }),
-      timings: {}
-    },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'further_assistance', verdict: 'met', evidence: 'A5' },
-          { id: 'salutation', verdict: 'met', evidence: 'A3' }
-        ]
-      }),
-      timings: {}
-    },
-    { text: '{"supports":true}', timings: {} }, // delay_cue
-    { text: '{"supports":true}', timings: {} }, // further_assistance
-    { text: '{"supports":false}', timings: {} } // salutation greeting rejected
-  ];
   const original = Afrihelp.callOllama;
-  Afrihelp.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
+  Afrihelp.callOllama = async function (settings, system, prompt) {
+    const text = String(prompt || '');
+    if (text.indexOf('cancel or leave') !== -1) return { text: '{"yes":false}', timings: {} };
+    if (text.indexOf('needs a moment') !== -1) return { text: '{"answer":"yes"}', timings: {} };
+    if (text.indexOf('need anything else') !== -1) return { text: '{"answer":"yes"}', timings: {} };
+    if (text.indexOf('goodbye') !== -1) return { text: '{"answer":"no"}', timings: {} };
+    return { text: '{"answer":"no"}', timings: {} };
   };
   try {
     const result = await Afrihelp.assessChat({
@@ -117,7 +85,7 @@ test('live-like chat: greeting not salutation, further assistance met, delay+che
     });
     const byId = {};
     result.items.forEach(function (item) { byId[item.id] = item; });
-    assert.equal(byId.salutation.verdict, 'unsure');
+    assert.equal(byId.salutation.verdict, 'missing');
     assert.equal(byId.further_assistance.verdict, 'met');
     assert.equal(byId.delay_cue.verdict, 'met');
     assert.equal(byId.periodic_check_in.verdict, 'met');
@@ -125,7 +93,6 @@ test('live-like chat: greeting not salutation, further assistance met, delay+che
     const missingIds = result.summary.missing.map(function (item) { return item.id; });
     assert.equal(missingIds.indexOf('retention'), -1);
     assert.match(result.seenLine, /Assessed \d+ agent messages/);
-    assert.equal(queue.length, 0);
   } finally {
     Afrihelp.callOllama = original;
   }

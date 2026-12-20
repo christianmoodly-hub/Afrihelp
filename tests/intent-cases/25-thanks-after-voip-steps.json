@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "The VoIP phone shows unregistered" },
-    { "from": "you", "text": "Please reboot the phone, wait two minutes, and check that the line light is green." },
-    { "from": "client", "text": "Thanks" }
-  ]
+    {
+      "from": "client",
+      "text": "The VoIP phone shows unregistered"
+    },
+    {
+      "from": "you",
+      "text": "Please reboot the phone, wait two minutes, and check that the line light is green."
+    },
+    {
+      "from": "client",
+      "text": "Thanks"
+    }
+  ],
+  "expectedStage": "anything-else"
 }

@@ -1,0 +1,15 @@
+{
+  "id": "18-empathy-unclear",
+  "title": "Agent reply is too vague to judge empathy",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "My calls keep dropping", "time": "11:00" },
+    { "from": "you", "text": "Noted.", "time": "11:01" },
+    { "from": "you", "text": "Please tell me if this happens on every call.", "time": "11:02" }
+  ],
+  "expected": {
+    "empathy": "unsure"
+  }
+}

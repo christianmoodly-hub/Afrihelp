@@ -5,8 +5,18 @@
   "expectedAgentState": "offered_more_help",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "The mailbox password works now" },
-    { "from": "you", "text": "Is there anything else I can help with today?" },
-    { "from": "client", "text": "No, all good, thank you" }
-  ]
+    {
+      "from": "client",
+      "text": "The mailbox password works now"
+    },
+    {
+      "from": "you",
+      "text": "Is there anything else I can help with today?"
+    },
+    {
+      "from": "client",
+      "text": "No, all good, thank you"
+    }
+  ],
+  "expectedStage": "sign-off"
 }

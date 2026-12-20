@@ -32,11 +32,12 @@ Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor c
 
 ## Model calls
 
-Three sequential JSON calls (Opening, Troubleshooting, Closing):
+One small JSON call per language item, run one after another:
 
-- `temperature: 0`, `format: "json"`, `num_predict` ≈ 150
-- Progress text: Checking Opening… Troubleshooting… Closing…
-- Reply shape: `{"items":[{"id":"empathy","verdict":"met|missing|na","evidence":"A3"}]}`
+- `temperature: 0`, `num_predict` ≈ 20
+- Schema: `{"answer":"yes"|"no"|"unclear"}`
+- yes → met, no → missing, unclear or parse failure → unsure
+- No message-number citation. The UI shows which messages were considered, for example “Based on your last 3 messages.”
 
 ## Validation (small-model guardrails)
 
@@ -60,6 +61,7 @@ Three sequential JSON calls (Opening, Troubleshooting, Closing):
 
 ```bash
 npm run assess-bench
+npm run assess-bench -- --raw
 # optional:
 npm run assess-bench -- --model llama3.2
 ```
@@ -73,7 +75,7 @@ Before drafting in `solving` / `verified` / `takeover` when the latest message i
 1. **Step A** on the agent’s last message plus the client’s reply: `{"agent_state":"..."}` with a JSON schema enum. If the agent is still working or asked the client something, the intent is `new_question` and step B is skipped.
 2. **Step B** (only after `gave_answer` or `offered_more_help`): `{"intent":"..."}` with a JSON schema enum.
 
-`thanks` uses the anything-else template. `finished` uses the sign-off template only when step A said the problem was handled (`gave_answer` or `offered_more_help`). If both attempts fail to parse, the result is unknown: no sign-off, no anything-else template, and the UI says “Could not tell what the client meant, use the buttons”.
+Intent classes are `new_question`, `thanks`, and `finished`. `thanks` uses the anything-else template only after `gave_answer` or `offered_more_help`. Sign-off happens only when step A is `offered_more_help` and step B is `finished`. If step B says finished after an answer, the draft asks if there is anything else. If both attempts fail to parse, the result is unknown: no sign-off, no anything-else template, and the UI says “Could not tell what the client meant, use the buttons”.
 
 Structured outputs need Ollama **0.5.0** or newer. Older Ollama falls back to `format: "json"`. Token caps: step A 40, step B 40, scorecard verify 30. The retry uses only the last agent message and client reply (200 characters each) plus the allowed values.
 

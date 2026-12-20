@@ -1,0 +1,13 @@
+{
+  "id": "38-ack-anything-else-no-thanks",
+  "title": "No thanks after the anything-else question",
+  "expected": "finished",
+  "expectedStage": "sign-off",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The password reset worked" },
+    { "from": "you", "text": "Is there anything else I can help with today?" },
+    { "from": "client", "text": "No thanks" }
+  ]
+}

@@ -5,8 +5,18 @@
   "expectedAgentState": "asked_client_something",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "Please help me change the debit order date" },
-    { "from": "you", "text": "For security, please send the ID number on the account." },
-    { "from": "client", "text": "Thanks" }
-  ]
+    {
+      "from": "client",
+      "text": "Please help me change the debit order date"
+    },
+    {
+      "from": "you",
+      "text": "For security, please send the ID number on the account."
+    },
+    {
+      "from": "client",
+      "text": "Thanks"
+    }
+  ],
+  "expectedStage": "solving"
 }

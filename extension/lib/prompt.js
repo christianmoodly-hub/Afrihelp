@@ -137,7 +137,7 @@
       return 'The problem is resolved. Ask if there is anything else you can assist with. Do not add a sign-off in this reply. Do not ask for an ID number. Do not start a new troubleshooting topic.';
     }
     if (stage === 'solving') {
-      return 'Account verified. Give the next step from the source and the status notes. Explain it simply. Do not ask for an ID, phone, or email. If the source has no step, say you are checking.';
+      return 'Account verified. Give the next step from the source and the status notes. Explain it simply. Do not ask for an ID, phone, or email. If the source has no step, say you are checking. If the client says the steps did not work, ask what they see at the step that failed and give the next smaller step. Do not repeat the same steps.';
     }
     if (stage === 'verified') {
       return 'The account is verified. Do not ask for an ID number, phone number, or email. Ask one useful question about the problem, or give the next step if the status notes already name it.';
@@ -176,9 +176,6 @@
     }
     if (decision.image) {
       lines.push('A client message is an image with no caption, shown as [client sent an image]. Say you received the image. You cannot see what is in the image. Do not describe the picture.');
-    }
-    if (decision.replyIntent === 'not_fixed') {
-      lines.push('The client says the earlier steps did not work or they are confused. Ask what happened at the step that failed. Offer one smaller next step or another route. Do not repeat the same steps you already gave.');
     }
     if (decision.replyIntent === 'unknown') {
       lines.push('Could not tell what the client meant. Stay with the current problem. Do not sign off, do not ask if there is anything else, and do not repeat earlier steps.');

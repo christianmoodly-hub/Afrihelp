@@ -1,0 +1,13 @@
+{
+  "id": "34-ack-id-ok",
+  "title": "Ok after the agent asked for an ID",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "asked_client_something",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "I need to change my email address" },
+    { "from": "you", "text": "Please may I have your ID number so I can open the account?" },
+    { "from": "client", "text": "Ok" }
+  ]
+}

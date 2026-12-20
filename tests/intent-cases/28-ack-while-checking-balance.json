@@ -5,8 +5,18 @@
   "expectedAgentState": "still_working",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "Why is my invoice higher this month?" },
-    { "from": "you", "text": "Please bear with me while I check the invoice breakdown." },
-    { "from": "client", "text": "Ok" }
-  ]
+    {
+      "from": "client",
+      "text": "Why is my invoice higher this month?"
+    },
+    {
+      "from": "you",
+      "text": "Please bear with me while I check the invoice breakdown."
+    },
+    {
+      "from": "client",
+      "text": "Ok"
+    }
+  ],
+  "expectedStage": "solving"
 }

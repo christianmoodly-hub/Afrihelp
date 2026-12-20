@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "How do I check my data usage?" },
-    { "from": "you", "text": "Open ClientZone, select your Fibre package, open Usage, then check the graph." },
-    { "from": "client", "text": "Thank you" }
-  ]
+    {
+      "from": "client",
+      "text": "How do I check my data usage?"
+    },
+    {
+      "from": "you",
+      "text": "Open ClientZone, select your Fibre package, open Usage, then check the graph."
+    },
+    {
+      "from": "client",
+      "text": "Thank you"
+    }
+  ],
+  "expectedStage": "anything-else"
 }

@@ -1,0 +1,15 @@
+{
+  "id": "23-validate-no",
+  "title": "Agent never confirms the account or product",
+  "accountVerified": false,
+  "cancelHint": false,
+  "mojoLink": null,
+  "messages": [
+    { "from": "client", "text": "My bill is higher this month", "time": "16:00" },
+    { "from": "you", "text": "Please send a screenshot of the invoice.", "time": "16:01" }
+  ],
+  "expected": {
+    "validate_client_product": "missing",
+    "mojo_profile": "missing"
+  }
+}

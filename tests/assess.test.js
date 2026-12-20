@@ -171,47 +171,39 @@ test('long-chat cap keeps the last 40 agent messages and stays near 1800 chars',
   assert.equal(packed.evidence[packed.evidence.length - 1].text.indexOf('49') !== -1, true);
 });
 
-test('assessChat validates mocked model replies and retries once', async function () {
-  const supports = { text: '{"supports":true}', timings: {} };
-  const queue = [
-    { text: '{"yes":false}', timings: {} },
-    { text: 'not-json', timings: {} },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'empathy', verdict: 'met', evidence: 'A1' },
-          { id: 'delay_cue', verdict: 'met', evidence: 'A2' },
-          { id: 'validate_client_product', verdict: 'missing', evidence: '' }
-        ]
-      }),
-      timings: {}
-    },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'probing', verdict: 'met', evidence: 'A3' },
-          { id: 'solution', verdict: 'met', evidence: 'A3' },
-          { id: 'first_contact_resolution', verdict: 'missing', evidence: '' }
-        ]
-      }),
-      timings: {}
-    },
-    {
-      text: JSON.stringify({
-        items: [
-          { id: 'further_assistance', verdict: 'met', evidence: 'A5' },
-          { id: 'salutation', verdict: 'missing', evidence: '' }
-        ]
-      }),
-      timings: {}
-    },
-    supports, supports, supports, supports, supports
-  ];
+test('assessChat maps per-item yes/no answers and keeps retention hidden', async function () {
+  const answers = {
+    empathy: 'yes',
+    delay_cue: 'yes',
+    validate_client_product: 'no',
+    probing: 'yes',
+    solution: 'yes',
+    first_contact_resolution: 'no',
+    further_assistance: 'yes',
+    salutation: 'no'
+  };
   const original = Afrihelp.callOllama;
-  Afrihelp.callOllama = async function () {
-    const next = queue.shift();
-    if (!next) throw new Error('unexpected call');
-    return next;
+  Afrihelp.callOllama = async function (settings, system, prompt) {
+    const text = String(prompt || '');
+    if (text.indexOf('cancel or leave') !== -1) return { text: '{"yes":false}', timings: {} };
+    const ids = Object.keys(answers);
+    for (var i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const question = {
+        empathy: 'understanding of the client',
+        delay_cue: 'needs a moment',
+        validate_client_product: 'which account or product',
+        probing: 'find out what is wrong',
+        solution: 'steps or information',
+        first_contact_resolution: 'finish the client',
+        further_assistance: 'need anything else',
+        salutation: 'say goodbye'
+      }[id];
+      if (text.indexOf(question) !== -1) {
+        return { text: JSON.stringify({ answer: answers[id] }), timings: { total_seconds: 0.2 } };
+      }
+    }
+    throw new Error('unexpected prompt: ' + text.slice(0, 80));
   };
   try {
     const result = await Afrihelp.assessChat({
@@ -237,7 +229,7 @@ test('assessChat validates mocked model replies and retries once', async functio
     assert.equal(byId.retention.verdict, 'na');
     assert.equal(byId.further_assistance.verdict, 'met');
     assert.ok(byId.empathy.snippet);
-    assert.equal(queue.length, 0);
+    assert.match(byId.further_assistance.windowNote, /last 3 messages/);
     assert.match(result.seenLine, /Assessed \d+ agent messages/);
   } finally {
     Afrihelp.callOllama = original;

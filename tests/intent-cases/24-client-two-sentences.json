@@ -1,12 +1,22 @@
 {
   "id": "24-client-two-sentences",
   "title": "Client writes two sentences after steps",
-  "expected": "not_fixed",
+  "expected": "new_question",
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "I cannot open webmail" },
-    { "from": "you", "text": "Please go to mail.afrihost.com and sign in with your full email address." },
-    { "from": "client", "text": "I tried that. It still says the password is wrong." }
-  ]
+    {
+      "from": "client",
+      "text": "I cannot open webmail"
+    },
+    {
+      "from": "you",
+      "text": "Please go to mail.afrihost.com and sign in with your full email address."
+    },
+    {
+      "from": "client",
+      "text": "I tried that. It still says the password is wrong."
+    }
+  ],
+  "expectedStage": "solving"
 }

@@ -1,12 +1,22 @@
 {
   "id": "19-not-fixed-still-offline",
   "title": "Client says the reboot did not fix LTE",
-  "expected": "not_fixed",
+  "expected": "new_question",
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "My LTE router has no internet" },
-    { "from": "you", "text": "Please switch the router off for 30 seconds, then switch it on and wait two minutes." },
-    { "from": "client", "text": "I did that and it is still offline" }
-  ]
+    {
+      "from": "client",
+      "text": "My LTE router has no internet"
+    },
+    {
+      "from": "you",
+      "text": "Please switch the router off for 30 seconds, then switch it on and wait two minutes."
+    },
+    {
+      "from": "client",
+      "text": "I did that and it is still offline"
+    }
+  ],
+  "expectedStage": "solving"
 }

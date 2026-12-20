@@ -1,0 +1,13 @@
+{
+  "id": "40-ack-holding-okay-thanks",
+  "title": "Okay thanks while the agent is still checking",
+  "expected": "new_question",
+  "expectedStage": "solving",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "Please check why my speed is slow" },
+    { "from": "you", "text": "Please allow me a moment while I run a line test." },
+    { "from": "client", "text": "Okay thanks" }
+  ]
+}

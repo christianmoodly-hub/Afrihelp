@@ -1,0 +1,17 @@
+{
+  "id": "21-solution-no",
+  "title": "Agent asks questions but gives no solution",
+  "accountVerified": true,
+  "cancelHint": false,
+  "mojoLink": { "via": "agent" },
+  "messages": [
+    { "from": "client", "text": "I cannot send email", "time": "14:00" },
+    { "from": "you", "text": "What error do you see when you try to send?", "time": "14:01" },
+    { "from": "client", "text": "It just spins", "time": "14:02" },
+    { "from": "you", "text": "Does this happen on webmail as well?", "time": "14:03" }
+  ],
+  "expected": {
+    "solution": "missing",
+    "probing": "met"
+  }
+}

@@ -5,8 +5,18 @@
   "expectedAgentState": "offered_more_help",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "The line is working again" },
-    { "from": "you", "text": "Is there anything else I can assist you with today?" },
-    { "from": "client", "text": "No thanks, that is all. Goodbye" }
-  ]
+    {
+      "from": "client",
+      "text": "The line is working again"
+    },
+    {
+      "from": "you",
+      "text": "Is there anything else I can assist you with today?"
+    },
+    {
+      "from": "client",
+      "text": "No thanks, that is all. Goodbye"
+    }
+  ],
+  "expectedStage": "sign-off"
 }

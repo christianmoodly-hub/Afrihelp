@@ -5,8 +5,18 @@
   "expectedAgentState": "still_working",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "My LTE has no signal since this morning" },
-    { "from": "you", "text": "Please bear with me for a moment while I check this." },
-    { "from": "client", "text": "Ok" }
-  ]
+    {
+      "from": "client",
+      "text": "My LTE has no signal since this morning"
+    },
+    {
+      "from": "you",
+      "text": "Please bear with me for a moment while I check this."
+    },
+    {
+      "from": "client",
+      "text": "Ok"
+    }
+  ],
+  "expectedStage": "solving"
 }

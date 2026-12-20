@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "How do I view my latest invoice?" },
-    { "from": "you", "text": "Open ClientZone, select Billing, then open Invoices and download the latest PDF." },
-    { "from": "client", "text": "Thank you" }
-  ]
+    {
+      "from": "client",
+      "text": "How do I view my latest invoice?"
+    },
+    {
+      "from": "you",
+      "text": "Open ClientZone, select Billing, then open Invoices and download the latest PDF."
+    },
+    {
+      "from": "client",
+      "text": "Thank you"
+    }
+  ],
+  "expectedStage": "anything-else"
 }

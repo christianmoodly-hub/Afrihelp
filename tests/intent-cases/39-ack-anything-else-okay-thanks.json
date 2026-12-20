@@ -1,0 +1,13 @@
+{
+  "id": "39-ack-anything-else-okay-thanks",
+  "title": "Okay thanks after the anything-else question",
+  "expected": "finished",
+  "expectedStage": "sign-off",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The router is online again" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?" },
+    { "from": "client", "text": "Okay thanks" }
+  ]
+}

@@ -5,8 +5,18 @@
   "expectedAgentState": "asked_client_something",
   "expectStepB": false,
   "messages": [
-    { "from": "client", "text": "I need help updating my payment details" },
-    { "from": "you", "text": "Please may I have your ID number so I can open the account?" },
-    { "from": "client", "text": "Ok" }
-  ]
+    {
+      "from": "client",
+      "text": "I need help updating my payment details"
+    },
+    {
+      "from": "you",
+      "text": "Please may I have your ID number so I can open the account?"
+    },
+    {
+      "from": "client",
+      "text": "Ok"
+    }
+  ],
+  "expectedStage": "solving"
 }

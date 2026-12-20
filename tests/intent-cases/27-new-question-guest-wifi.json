@@ -5,8 +5,18 @@
   "expectedAgentState": "gave_answer",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "The Wi-Fi password reset worked" },
-    { "from": "you", "text": "Glad that worked." },
-    { "from": "client", "text": "How do I turn on a guest network as well?" }
-  ]
+    {
+      "from": "client",
+      "text": "The Wi-Fi password reset worked"
+    },
+    {
+      "from": "you",
+      "text": "Glad that worked."
+    },
+    {
+      "from": "client",
+      "text": "How do I turn on a guest network as well?"
+    }
+  ],
+  "expectedStage": "solving"
 }

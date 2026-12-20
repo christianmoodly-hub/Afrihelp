@@ -5,8 +5,18 @@
   "expectedAgentState": "offered_more_help",
   "expectStepB": true,
   "messages": [
-    { "from": "client", "text": "Port-in is complete now" },
-    { "from": "you", "text": "Is there anything else I can help with today?" },
-    { "from": "client", "text": "Nothing else, I am sorted" }
-  ]
+    {
+      "from": "client",
+      "text": "Port-in is complete now"
+    },
+    {
+      "from": "you",
+      "text": "Is there anything else I can help with today?"
+    },
+    {
+      "from": "client",
+      "text": "Nothing else, I am sorted"
+    }
+  ],
+  "expectedStage": "sign-off"
 }

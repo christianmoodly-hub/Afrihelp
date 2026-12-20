@@ -69,6 +69,8 @@ async function main() {
 
   var cases = loadCases();
   var agree = 0;
+  var agreeStage = 0;
+  var wrongSignoff = 0;
   var agreeA = 0;
   var totalA = 0;
   var agreeB = 0;
@@ -78,7 +80,7 @@ async function main() {
   var byIntent = {};
 
   console.log('Intent bench · model ' + model + ' · ' + cases.length + ' cases');
-  console.log('Reports step A (agent_state) and step B (intent) separately.');
+  console.log('Scores draft stage first, then step A and step B.');
   console.log('');
 
   for (var i = 0; i < cases.length; i++) {
@@ -118,13 +120,22 @@ async function main() {
     byIntent[want].total += 1;
     if (ok) byIntent[want].agree += 1;
 
+    var gotStage = Afrihelp.draftStageForIntent(result.unknown ? null : result.intent);
+    var wantStage = fixture.expectedStage || Afrihelp.draftStageForIntent(want);
+    var stageOk = gotStage === wantStage;
+    if (stageOk) agreeStage += 1;
+    if (gotStage === 'sign-off' && wantStage !== 'sign-off') wrongSignoff += 1;
+
     var bNote = 'B skipped';
     if (result.ranStepB) {
       if (fixture.expectStepB !== false) {
         totalB += 1;
-        if (ok) agreeB += 1;
+        var bGot = result.stepBIntent || got;
+        if (bGot === want) agreeB += 1;
+        bNote = bGot === want ? 'B ok' : 'B want ' + want;
+      } else {
+        bNote = 'B ran';
       }
-      bNote = ok ? 'B ok' : 'B want ' + want;
       if (result.fallback) {
         parseFailB += 1;
         if (showRaw) {
@@ -139,6 +150,8 @@ async function main() {
 
     console.log(
       pad(fixture.id, 28) +
+      pad(gotStage, 14) +
+      pad(stageOk ? 'stage ok' : 'want ' + wantStage, 18) +
       pad('A ' + gotA, 32) +
       pad(wantA ? (aOk ? 'A ok' : 'A want ' + wantA) : 'A n/a', 28) +
       pad(got, 14) +
@@ -149,6 +162,8 @@ async function main() {
   }
 
   console.log('');
+  console.log('Stage agreement: ' + agreeStage + '/' + cases.length);
+  console.log('Wrong sign-offs: ' + wrongSignoff);
   console.log('Final intent agreement: ' + agree + '/' + cases.length);
   console.log('Step A agreement: ' + agreeA + '/' + totalA);
   console.log('Step B agreement: ' + agreeB + '/' + totalB);
@@ -159,11 +174,10 @@ async function main() {
     console.log(pad(intent, 16) + row.agree + '/' + row.total);
   });
 
-  var aRate = totalA ? (agreeA / totalA) : 0;
-  var bRate = totalB ? (agreeB / totalB) : 0;
+  var stageRate = cases.length ? (agreeStage / cases.length) : 0;
   var parseFails = parseFailA + parseFailB;
-  console.log((aRate >= 0.85 ? 'PASS' : 'FAIL') + ' step A at least 85%');
-  console.log((bRate >= 0.80 ? 'PASS' : 'FAIL') + ' step B at least 80%');
+  console.log((stageRate >= 0.95 ? 'PASS' : 'FAIL') + ' stage agreement at least 95%');
+  console.log((wrongSignoff === 0 ? 'PASS' : 'FAIL') + ' zero wrong sign-offs');
   console.log((parseFails === 0 ? 'PASS' : 'FAIL') + ' 0 parse failures');
 }
 

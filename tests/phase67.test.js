@@ -58,7 +58,7 @@ test('agent_state schema uses an enum of the four allowed values', function () {
 
 test('intent schema uses an enum of the four allowed intents', function () {
   const schema = Afrihelp.intentSchema();
-  assert.equal(schema.properties.intent.enum.join(','), 'new_question,not_fixed,thanks,finished');
+  assert.equal(schema.properties.intent.enum.join(','), 'new_question,thanks,finished');
 });
 
 test('Ollama 0.5.0 is the structured-output minimum', function () {
@@ -138,13 +138,12 @@ test('intent bench has at least 30 invented cases and 4 per intent', function ()
   const dir = path.join(root, 'tests/intent-cases');
   const files = fs.readdirSync(dir).filter(function (name) { return name.endsWith('.json'); });
   assert.ok(files.length >= 30);
-  const counts = { new_question: 0, not_fixed: 0, thanks: 0, finished: 0 };
+  const counts = { new_question: 0, thanks: 0, finished: 0 };
   files.forEach(function (name) {
     const fixture = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
     counts[fixture.expected] += 1;
   });
   assert.ok(counts.new_question >= 4);
-  assert.ok(counts.not_fixed >= 4);
   assert.ok(counts.thanks >= 4);
   assert.ok(counts.finished >= 4);
 });

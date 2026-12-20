@@ -1,11 +1,13 @@
 'use strict';
 
 function isAgentStatePrompt(prompt) {
-  return String(prompt || '').indexOf('agent_state') !== -1;
+  var text = String(prompt || '');
+  return text.indexOf('agent_state') !== -1 || text.indexOf('Allowed agent_state') !== -1;
 }
 
 function isClientIntentPrompt(prompt) {
-  return String(prompt || '').indexOf('Classify the client') !== -1;
+  var text = String(prompt || '');
+  return text.indexOf('Classify the client') !== -1 || text.indexOf('Allowed intent values') !== -1;
 }
 
 function splitIntentOllama(options) {

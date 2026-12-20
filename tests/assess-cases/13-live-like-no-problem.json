@@ -15,7 +15,7 @@
     { "from": "you", "text": "Is there anything else I can help with today?", "time": "09:05" }
   ],
   "expected": {
-    "salutation": "unsure",
+    "salutation": "missing",
     "further_assistance": "met",
     "delay_cue": "met",
     "periodic_check_in": "met",
