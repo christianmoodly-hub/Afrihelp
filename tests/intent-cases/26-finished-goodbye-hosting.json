@@ -1,0 +1,12 @@
+{
+  "id": "26-finished-goodbye-hosting",
+  "title": "Client says goodbye after hosting is sorted",
+  "expected": "finished",
+  "expectedAgentState": "offered_more_help",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "cPanel opens now" },
+    { "from": "you", "text": "Is there anything else I can assist you with today?" },
+    { "from": "client", "text": "That is all, goodbye" }
+  ]
+}

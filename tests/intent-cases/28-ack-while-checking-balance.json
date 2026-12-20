@@ -1,0 +1,12 @@
+{
+  "id": "28-ack-while-checking-balance",
+  "title": "Ok while the agent is still checking the balance",
+  "expected": "new_question",
+  "expectedAgentState": "still_working",
+  "expectStepB": false,
+  "messages": [
+    { "from": "client", "text": "Why is my invoice higher this month?" },
+    { "from": "you", "text": "Please bear with me while I check the invoice breakdown." },
+    { "from": "client", "text": "Ok" }
+  ]
+}

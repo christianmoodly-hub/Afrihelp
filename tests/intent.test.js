@@ -66,7 +66,8 @@ test('invalid intent JSON twice falls back to new_question', async function () {
       stage: 'solving',
       model: 'llama3.2'
     });
-    assert.equal(result.intent, 'new_question');
+    assert.equal(result.intent, null);
+    assert.equal(result.unknown, true);
     assert.equal(result.fallback, true);
     assert.equal(result.ranStepB, false);
     assert.equal(calls, 2);

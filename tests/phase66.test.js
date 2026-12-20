@@ -248,7 +248,7 @@ test('Still solving after a locked sign-off changes the next draft', async funct
   assert.doesNotMatch(unlocked.draft, /take care|lovely day/i);
 });
 
-test('unknown agent_state falls back to new_question', async function () {
+test('unknown agent_state stays unknown and does not sign off', async function () {
   const original = Afrihelp.callOllama;
   Afrihelp.callOllama = async function () {
     return { text: '{"agent_state":"maybe"}', timings: {} };
@@ -259,7 +259,8 @@ test('unknown agent_state falls back to new_question', async function () {
       stage: 'solving',
       model: 'llama3.2'
     });
-    assert.equal(result.intent, 'new_question');
+    assert.equal(result.intent, null);
+    assert.equal(result.unknown, true);
     assert.equal(result.fallback, true);
   } finally {
     Afrihelp.callOllama = original;

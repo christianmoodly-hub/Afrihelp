@@ -1,0 +1,12 @@
+{
+  "id": "22-multiline-agent-message",
+  "title": "Client asks a follow-up after a multi-line agent message",
+  "expected": "new_question",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "How do I update my debit order?" },
+    { "from": "you", "text": "You can update the debit order in ClientZone.\nOpen Billing.\nChoose Payment details.\nSave the new bank account." },
+    { "from": "client", "text": "Also, when will the next debit run?" }
+  ]
+}

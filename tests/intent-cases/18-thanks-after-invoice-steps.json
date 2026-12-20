@@ -1,0 +1,12 @@
+{
+  "id": "18-thanks-after-invoice-steps",
+  "title": "Thanks after invoice download steps",
+  "expected": "thanks",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "Where can I download last month's invoice?" },
+    { "from": "you", "text": "Open ClientZone, go to Billing, open Invoices, then download the latest PDF." },
+    { "from": "client", "text": "Thanks, that helped" }
+  ]
+}

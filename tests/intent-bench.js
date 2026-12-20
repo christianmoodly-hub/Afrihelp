@@ -29,6 +29,16 @@ function argValue(flag) {
   return '';
 }
 
+function hasFlag(flag) {
+  return process.argv.slice(2).indexOf(flag) !== -1;
+}
+
+function clipRaw(text) {
+  var raw = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (raw.length > 200) return raw.slice(0, 200);
+  return raw;
+}
+
 function pad(value, width) {
   var text = String(value == null ? '' : value);
   while (text.length < width) text += ' ';
@@ -37,6 +47,7 @@ function pad(value, width) {
 
 async function main() {
   var model = argValue('--model') || 'llama3.2';
+  var showRaw = hasFlag('--raw');
   if (!Afrihelp.isLocalModel(model)) {
     console.error(Afrihelp.CLOUD_REFUSAL);
     process.exit(2);
@@ -62,6 +73,8 @@ async function main() {
   var totalA = 0;
   var agreeB = 0;
   var totalB = 0;
+  var parseFailA = 0;
+  var parseFailB = 0;
   var byIntent = {};
 
   console.log('Intent bench · model ' + model + ' · ' + cases.length + ' cases');
@@ -71,20 +84,6 @@ async function main() {
   for (var i = 0; i < cases.length; i++) {
     var fixture = cases[i];
     var started = Date.now();
-    var stepA = await Afrihelp.classifyAgentState({
-      messages: fixture.messages || [],
-      model: model,
-      num_ctx: 4096,
-      keep_alive: '30m'
-    });
-    var wantA = fixture.expectedAgentState || '';
-    var gotA = stepA.agentState || '(none)';
-    var aOk = !wantA || gotA === wantA;
-    if (wantA) {
-      totalA += 1;
-      if (aOk) agreeA += 1;
-    }
-
     var result = await Afrihelp.classifyReplyIntent({
       messages: fixture.messages || [],
       stage: 'solving',
@@ -92,6 +91,24 @@ async function main() {
       num_ctx: 4096,
       keep_alive: '30m'
     });
+    var wantA = fixture.expectedAgentState || '';
+    var gotA = result.agentState || '(none)';
+    var aOk = !wantA || gotA === wantA;
+    if (wantA) {
+      totalA += 1;
+      if (aOk) agreeA += 1;
+    }
+    if (!result.agentState && result.unknown && !result.ranStepB) {
+      parseFailA += 1;
+      if (showRaw) {
+        console.log('  A parse fail · ' + (result.firstParseError || result.parseError || 'unparsed') +
+          ' · first: ' + clipRaw(result.firstRaw || result.raw));
+        if (result.retries) {
+          console.log('  A retry fail · ' + (result.parseError || 'unparsed') +
+            ' · retry: ' + clipRaw(result.raw));
+        }
+      }
+    }
     var elapsed = Date.now() - started;
     var got = result.intent || '(none)';
     var want = fixture.expected;
@@ -108,6 +125,13 @@ async function main() {
         if (ok) agreeB += 1;
       }
       bNote = ok ? 'B ok' : 'B want ' + want;
+      if (result.fallback) {
+        parseFailB += 1;
+        if (showRaw) {
+          console.log('  B parse fail · ' + (result.parseError || result.firstParseError || 'unparsed') +
+            ' · raw: ' + clipRaw(result.raw || result.firstRaw));
+        }
+      }
     } else if (fixture.expectStepB) {
       totalB += 1;
       bNote = 'B missing';
@@ -128,10 +152,19 @@ async function main() {
   console.log('Final intent agreement: ' + agree + '/' + cases.length);
   console.log('Step A agreement: ' + agreeA + '/' + totalA);
   console.log('Step B agreement: ' + agreeB + '/' + totalB);
+  console.log('Step A parse failures: ' + parseFailA);
+  console.log('Step B parse failures: ' + parseFailB);
   Object.keys(byIntent).sort().forEach(function (intent) {
     var row = byIntent[intent];
     console.log(pad(intent, 16) + row.agree + '/' + row.total);
   });
+
+  var aRate = totalA ? (agreeA / totalA) : 0;
+  var bRate = totalB ? (agreeB / totalB) : 0;
+  var parseFails = parseFailA + parseFailB;
+  console.log((aRate >= 0.85 ? 'PASS' : 'FAIL') + ' step A at least 85%');
+  console.log((bRate >= 0.80 ? 'PASS' : 'FAIL') + ' step B at least 80%');
+  console.log((parseFails === 0 ? 'PASS' : 'FAIL') + ' 0 parse failures');
 }
 
 main().catch(function (error) {

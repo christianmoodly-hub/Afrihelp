@@ -7,7 +7,7 @@
   var CLIENT_CTX = 120;
   var GROUP_PREDICT = 150;
   var RETRY_PREDICT = 120;
-  var VERIFY_PREDICT = 12;
+  var VERIFY_PREDICT = 30;
   var CLOSING_EVIDENCE = 3;
 
   var GROUPS = {
@@ -398,6 +398,48 @@
     throw new Error('bad-yesno');
   }
 
+  function groupSchema(ids) {
+    return {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', enum: (ids || []).slice() },
+              verdict: { type: 'string', enum: ['met', 'missing', 'na'] },
+              evidence: { type: 'string' }
+            },
+            required: ['id', 'verdict']
+          }
+        }
+      },
+      required: ['items']
+    };
+  }
+
+  function supportsSchema() {
+    return {
+      type: 'object',
+      properties: { supports: { type: 'boolean' } },
+      required: ['supports']
+    };
+  }
+
+  function yesNoSchema() {
+    return {
+      type: 'object',
+      properties: { yes: { type: 'boolean' } },
+      required: ['yes']
+    };
+  }
+
+  async function assessFormat(schema) {
+    if (root.Afrihelp.structuredFormat) return root.Afrihelp.structuredFormat(schema);
+    return schema || 'json';
+  }
+
   async function verifyMetEvidence(settings, item, evidence, onProgress) {
     if (!item || item.verdict !== 'met' || !item.evidence) return item;
     var meta = ITEM_META[item.id];
@@ -417,7 +459,7 @@
       var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
         temperature: 0,
         num_predict: VERIFY_PREDICT,
-        format: 'json',
+        format: await assessFormat(supportsSchema()),
         stream: false,
         allowEmpty: true
       }), 'Answer with JSON only.', prompt);
@@ -471,7 +513,7 @@
       var result = await root.Afrihelp.callOllama(Object.assign({}, settings, {
         temperature: 0,
         num_predict: VERIFY_PREDICT,
-        format: 'json',
+        format: await assessFormat(yesNoSchema()),
         stream: false,
         allowEmpty: true
       }), 'Answer with JSON only.', prompt);
@@ -706,10 +748,11 @@
     if (onProgress) onProgress('Checking ' + groupName + '…');
     var system = 'You are a strict QA grader. Reply with JSON only.';
     var prompt = groupPrompt(groupName, ids, evidenceBlock, extras);
+    var schema = groupSchema(ids);
     var first = await root.Afrihelp.callOllama(Object.assign({}, settings, {
       temperature: 0,
       num_predict: GROUP_PREDICT,
-      format: 'json',
+      format: await assessFormat(schema),
       stream: false,
       allowEmpty: true
     }), system, prompt);
@@ -720,7 +763,7 @@
     var retry = await root.Afrihelp.callOllama(Object.assign({}, settings, {
       temperature: 0,
       num_predict: RETRY_PREDICT,
-      format: 'json',
+      format: await assessFormat(schema),
       stream: false,
       allowEmpty: true
     }), system, shorterPrompt(groupName, ids, evidenceBlock));

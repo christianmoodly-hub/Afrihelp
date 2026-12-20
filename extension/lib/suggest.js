@@ -114,7 +114,10 @@
       });
       intentMeta = classified;
       replyIntent = classified.intent || null;
-      if (replyIntent === 'thanks') {
+      if (classified.unknown) {
+        replyIntent = null;
+        analysis.replyIntent = 'unknown';
+      } else if (replyIntent === 'thanks') {
         closing = true;
         signoff = false;
         analysis = Afrihelp.analyse({
@@ -202,7 +205,7 @@
       mojoLinked: mojoLinked,
       screening: message.screening || null,
       sources: promptSources,
-      replyIntent: replyIntent
+      replyIntent: analysis.replyIntent || replyIntent
     });
 
     var route = Afrihelp.routeFor(analysis);
@@ -313,6 +316,7 @@
       intentOverride: usedOverride,
       intentNote: usedOverride && Afrihelp.overrideNote ? Afrihelp.overrideNote(replyIntent) : '',
       agentState: intentMeta.agentState || null,
+      intentUnknown: !!intentMeta.unknown,
       intentFallback: !!intentMeta.fallback,
       intentRetries: intentMeta.retries || 0,
       intentTimings: intentMeta.timings || {},

@@ -1,0 +1,12 @@
+{
+  "id": "25-thanks-after-voip-steps",
+  "title": "Short thanks after VoIP registration steps",
+  "expected": "thanks",
+  "expectedAgentState": "gave_answer",
+  "expectStepB": true,
+  "messages": [
+    { "from": "client", "text": "The VoIP phone shows unregistered" },
+    { "from": "you", "text": "Please reboot the phone, wait two minutes, and check that the line light is green." },
+    { "from": "client", "text": "Thanks" }
+  ]
+}
