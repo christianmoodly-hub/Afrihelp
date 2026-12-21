@@ -1,7 +1,8 @@
 (function () {
   'use strict';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
-  var settings = { model: DEFAULT_SETTINGS.model, num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var SCORECARD_KEEP_ALIVE = '2m';
+  var DEFAULT_SETTINGS = { model: 'llama3.2', scorecardModel: '', scorecardPolarity: 'double', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var settings = { model: DEFAULT_SETTINGS.model, scorecardModel: '', scorecardPolarity: 'double', num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
   var sessionSalt = '';
   var mojoLinks = {};
   var mojoSnapshot = {};
@@ -205,6 +206,8 @@
   function normaliseSettings(raw) {
     raw = raw || {};
     var model = String(raw.model || '').trim() || DEFAULT_SETTINGS.model;
+    var scorecardModel = String(raw.scorecardModel || '').trim();
+    var scorecardPolarity = raw.scorecardPolarity === 'single' ? 'single' : 'double';
     var numCtx = parseInt(raw.num_ctx, 10);
     if (!isFinite(numCtx)) numCtx = DEFAULT_SETTINGS.num_ctx;
     if (numCtx < 512) numCtx = 512;
@@ -225,6 +228,8 @@
     var moreToolsOpen = raw.moreToolsOpen === true || raw.moreToolsOpen === 'true' || raw.moreToolsOpen === 1;
     return {
       model: model,
+      scorecardModel: scorecardModel,
+      scorecardPolarity: scorecardPolarity,
       num_ctx: numCtx,
       temperature: temperature,
       keep_alive: keepAlive,
@@ -238,6 +243,8 @@
 
   function readSettingsForm() {
     var modelField = document.getElementById('ollamaModel');
+    var scorecardField = document.getElementById('scorecardModel');
+    var polarityField = document.getElementById('scorecardPolarity');
     var ctxField = document.getElementById('ollamaCtx');
     var tempField = document.getElementById('ollamaTemp');
     var keepField = document.getElementById('ollamaKeep');
@@ -247,6 +254,8 @@
     var simpleField = document.getElementById('simpleView');
     return normaliseSettings({
       model: modelField ? modelField.value : settings.model,
+      scorecardModel: scorecardField ? scorecardField.value : settings.scorecardModel,
+      scorecardPolarity: polarityField ? polarityField.value : settings.scorecardPolarity,
       num_ctx: ctxField ? ctxField.value : settings.num_ctx,
       temperature: tempField ? tempField.value : settings.temperature,
       keep_alive: keepField ? keepField.value : settings.keep_alive,
@@ -537,7 +546,7 @@
 
   function assessResultHtml(chat) {
     if (ui.assessing) {
-      return '<div class="card" id="assessBox"><h2>Scorecard</h2><p class="muted">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p></div>';
+      return '<div class="card" id="assessBox"><h2>Scorecard</h2><p class="muted" id="assessStatus">' + esc(ui.assessStatus || 'Checking scorecard…') + '</p><p><button class="btn small" data-act="cancel-scorecard">Cancel</button></p></div>';
     }
     if (ui.assessError) {
       return '<div class="card" id="assessBox"><h2>Scorecard</h2><div class="empty">' + esc(ui.assessError) + '</div></div>';
@@ -715,7 +724,7 @@
     if (ui.suggesting && ui.writingSince) parts.push('<p class="muted" id="writingClock">Writing the draft… ' + writingSeconds() + ' s</p>');
     if (ui.suggesting && !streaming) {
       if (!ui.writingSince) parts.push('<p class="muted">' + esc(ui.suggestStatus || 'Llama is reading this chat…') + '</p>');
-      return '<div class="card"><h2>Reply</h2>' + parts.join('') + '</div>';
+      return '<div class="card"><h2>Reply</h2>' + parts.join('') + '</div>' + assessResultHtml(chat);
     }
     if (ui.suggestError) parts.push('<div class="empty">' + esc(ui.suggestError) + '</div>');
     if (!ui.previewSources) {
@@ -766,6 +775,7 @@
       ' · first token ' + firstToken;
     return '<details class="debug"><summary>Debug</summary>' +
       '<p class="stage-line">Stage: <b>' + esc(stageLabel(debug.stage)) + '</b></p>' +
+      '<p class="src">Drafting model ' + esc(settings.model) + ' · Scorecard model ' + esc(scorecardModelName()) + '</p>' +
       '<p class="src">Relevance score ' + esc(topScore) + ' · threshold ' + esc(threshold) +
         (debug.lowConfidence ? ' · <span class="badge warn">Low-confidence source</span>' : '') + '</p>' +
       sources +
@@ -779,6 +789,8 @@
     if (!debug) return '';
     var timings = debug.timings || {};
     var lines = [
+      'Drafting model: ' + (settings.model || ''),
+      'Scorecard model: ' + scorecardModelName(),
       'Stage: ' + (debug.stage || ''),
       'Relevance score: ' + (debug.topScore == null || debug.topScore === '' ? 'n/a' : debug.topScore),
       'Relevance threshold: ' + (debug.threshold == null ? Afrihelp.RELEVANCE_THRESHOLD : debug.threshold),
@@ -974,6 +986,35 @@
     return '<label class="lbl">Installed local models</label><select class="wide" id="ollamaModelPick">' + options + '</select>';
   }
 
+  function scorecardModelName() {
+    return String(settings.scorecardModel || '').trim() || settings.model;
+  }
+
+  function sameModelName(left, right) {
+    var a = String(left || '').trim();
+    var b = String(right || '').trim();
+    if (!a || !b) return false;
+    return a === b || a === b + ':latest' || b === a + ':latest';
+  }
+
+  function scorecardPickerHtml() {
+    var report = ui.connection;
+    var localModels = (report && (report.localModels || report.models)) || [];
+    var chosen = scorecardModelName();
+    var options = '<option value="">Same as the drafting model</option>';
+    localModels.forEach(function (name) {
+      var selected = settings.scorecardModel && (name === settings.scorecardModel || name === settings.scorecardModel + ':latest') ? ' selected' : '';
+      options += '<option value="' + esc(name) + '"' + selected + '>' + esc(name) + '</option>';
+    });
+    return '<label class="lbl">Scorecard model</label><select class="wide" id="scorecardModelPick">' + options + '</select>' +
+      '<input type="text" class="wide" id="scorecardModel" value="' + esc(settings.scorecardModel || '') + '" placeholder="Same as drafting model">' +
+      '<p class="muted">Leave blank to use ' + esc(chosen) + '. Cloud models are refused. A different scorecard model is unloaded after the run.</p>' +
+      '<label class="lbl">Scorecard questions</label><select class="wide" id="scorecardPolarity">' +
+      '<option value="double"' + (settings.scorecardPolarity !== 'single' ? ' selected' : '') + '>Ask each item twice</option>' +
+      '<option value="single"' + (settings.scorecardPolarity === 'single' ? ' selected' : '') + '>Ask each item once</option>' +
+      '</select>';
+  }
+
   function connectionHtml() {
     var report = ui.connection;
     if (!report) return '';
@@ -1000,7 +1041,8 @@
     $('#app').innerHTML = '<div class="card"><h2>Llama on this PC</h2><p>Replies are written by Ollama at 127.0.0.1. The chat is not sent to a cloud model. A short search phrase still goes to the Afrihost Help Centre so the matching article can be used.</p>' +
       modelPickerHtml() +
       '<label class="lbl">Model name</label><input type="text" class="wide" id="ollamaModel" value="' + esc(settings.model) + '" placeholder="llama3.2">' +
-      '<p class="muted">Pick a local model above, or type a name that is not installed yet. Cloud models are refused.</p>' +
+      '<p class="muted">Pick a local model above, or type a name that is not installed yet. Cloud models are refused. Drafts and the intent check use this model.</p>' +
+      scorecardPickerHtml() +
       '<div class="row"><label>Context size <input type="number" min="512" max="32768" id="ollamaCtx" value="' + settings.num_ctx + '" style="width:90px"></label>' +
       '<label>Temperature <input type="number" min="0" max="2" step="0.1" id="ollamaTemp" value="' + settings.temperature + '" style="width:80px"></label>' +
       '<label>Keep loaded <input type="text" id="ollamaKeep" value="' + esc(settings.keep_alive) + '" size="8" placeholder="30m"></label></div>' +
@@ -1200,7 +1242,7 @@
     if (chat && chat.ok && last && last.from === 'client') scheduleSuggest(slot);
     if (chat && chat.ok && slot === S.active && ui.assessResult && !ui.assessing) {
       var nextAgentCount = agentMessageCount(chat.messages || []);
-      if (nextAgentCount > (ui.assessAgentCount || 0)) {
+      if (nextAgentCount > (ui.assessAgentCount || 0) && sameModelName(scorecardModelName(), settings.model)) {
         scheduleAssessRefresh();
       }
     }
@@ -1443,6 +1485,11 @@
   function showAssess() {
     saveContext();
     if (ui.view !== 'chats') return;
+    var status = document.getElementById('assessStatus');
+    if (ui.assessing && status) {
+      status.textContent = ui.assessStatus || 'Checking scorecard…';
+      return;
+    }
     var box = document.getElementById('assessBox');
     if (box) {
       var wrap = document.createElement('div');
@@ -1450,9 +1497,6 @@
       if (wrap.firstChild) box.replaceWith(wrap.firstChild);
     } else {
       showDrafts();
-    }
-    if (settings.simpleView === false || settings.moreToolsOpen) {
-      render();
     }
   }
 
@@ -1510,6 +1554,33 @@
   var pendingAssessRefresh = false;
   var assessWatchdog = null;
   var ASSESS_TIMEOUT_MS = Afrihelp.ASSESS_TIMEOUT_MS || 120000;
+  var modelLock = Promise.resolve();
+
+  function acquireModel() {
+    var release;
+    var held = new Promise(function (resolve) { release = resolve; });
+    var previous = modelLock;
+    modelLock = previous.then(function () { return held; }, function () { return held; });
+    return previous.then(function () { return release; }, function () { return release; });
+  }
+
+  function assessProgressText(status, startedAt, callsDone, callMsTotal) {
+    var line = status || 'Checking scorecard…';
+    if (callsDone > 0 && callMsTotal > 0) {
+      var avg = callMsTotal / callsDone;
+      var match = /\((\d+) of (\d+)\)/.exec(line);
+      if (match) {
+        var leftSteps = Math.max(0, parseInt(match[2], 10) - parseInt(match[1], 10) + 1);
+        var callsLeft = leftSteps * (settings.scorecardPolarity === 'single' ? 1 : 2);
+        if (parseInt(match[1], 10) === 1) callsLeft = Math.max(1, (parseInt(match[2], 10) - 1) * (settings.scorecardPolarity === 'single' ? 1 : 2) + 1);
+        var seconds = Math.max(1, Math.round((avg * callsLeft) / 1000));
+        line += ' About ' + seconds + ' s left.';
+      }
+    } else if (startedAt) {
+      line += ' ' + Math.max(0, Math.round((Date.now() - startedAt) / 1000)) + ' s';
+    }
+    return line;
+  }
 
   function stopAssessWatchdog() {
     if (assessWatchdog) clearInterval(assessWatchdog);
@@ -1547,10 +1618,14 @@
     assessController = controller;
     var token = ++assessToken;
     var lastProgressAt = Date.now();
+    var assessStartedAt = Date.now();
+    var callsDone = 0;
+    var callMsTotal = 0;
+    var callStartedAt = 0;
     ui.assessing = true;
-    ui.assessStatus = 'Checking Opening…';
+    ui.assessStatus = 'Checking scorecard…';
     ui.assessError = '';
-    showAssess();
+    showDrafts();
     stopAssessWatchdog();
     assessWatchdog = setInterval(function () {
       if (token !== assessToken) return;
@@ -1562,13 +1637,23 @@
       ui.assessError = 'Scorecard is taking too long. Press Check scorecard to retry';
       showAssess();
     }, 5000);
+    var releaseModel = await acquireModel();
+    if (token !== assessToken || controller.signal.aborted) {
+      releaseModel();
+      return;
+    }
     try {
       var link = linkedForActive();
+      var cardModel = scorecardModelName();
+      if (!Afrihelp.isLocalModel(cardModel)) {
+        throw new Error(Afrihelp.CLOUD_REFUSAL);
+      }
       var result = await Afrihelp.assessChat({
         messages: ui.transcript.messages || [],
-        model: settings.model,
+        model: cardModel,
+        polarity: settings.scorecardPolarity === 'single' ? 'single' : 'double',
         num_ctx: settings.num_ctx,
-        keep_alive: settings.keep_alive,
+        keep_alive: SCORECARD_KEEP_ALIVE,
         num_thread: settings.num_thread,
         signal: controller.signal,
         accountVerified: !!(chat && chat.verified),
@@ -1576,10 +1661,20 @@
         mojoLink: link,
         mojoLinkStatus: link ? 'matched' : '',
         overrides: (chat && chat.assessOverrides) || {},
+        onCall: function () {
+          if (token !== assessToken) return;
+          var now = Date.now();
+          if (callStartedAt) {
+            callsDone += 1;
+            callMsTotal += now - callStartedAt;
+          }
+          callStartedAt = now;
+          lastProgressAt = now;
+        },
         onProgress: function (status) {
           if (token !== assessToken) return;
           lastProgressAt = Date.now();
-          ui.assessStatus = status;
+          ui.assessStatus = assessProgressText(status, assessStartedAt, callsDone, callMsTotal);
           showAssess();
         }
       });
@@ -1606,7 +1701,12 @@
       ui.assessStatus = '';
       ui.assessError = '';
       saveContext();
-      showAssess();
+      showDrafts();
+      if (!sameModelName(cardModel, settings.model) && Afrihelp.unloadModel) {
+        try { await Afrihelp.unloadModel(cardModel); } catch (unloadError) {}
+      }
+      releaseModel();
+      releaseModel = null;
       if (!options.skipClosing) await applyClosingFromAssess(chat, result);
     } catch (error) {
       if (error && error.name === 'AbortError') {
@@ -1626,6 +1726,7 @@
       ui.assessError = error && error.message ? error.message : String(error);
       showAssess();
     } finally {
+      if (releaseModel) releaseModel();
       if (assessController === controller) assessController = null;
     }
   }
@@ -1643,6 +1744,12 @@
   async function runSuggest() {
     var slot = S.active;
     var token = ++suggestToken;
+    if (ui.assessing) ui.suggestStatus = 'Waiting for the scorecard to finish…';
+    var releaseModel = await acquireModel();
+    if (token !== suggestToken) {
+      releaseModel();
+      return;
+    }
     if (suggestController) suggestController.abort();
     var controller = new AbortController();
     suggestController = controller;
@@ -1651,6 +1758,7 @@
     if (!messages.length && !(chat.status || '').trim() && !(chat.instruction || '').trim()) {
       ui.suggesting = false;
       toast('Open a WhatsApp chat first');
+      releaseModel();
       return;
     }
     ui.suggesting = true;
@@ -1668,7 +1776,10 @@
     ui.firstTokenSeconds = null;
     stopWritingClock();
     var mojo = await readMojo();
-    if (token !== suggestToken || S.active !== slot) return;
+    if (token !== suggestToken || S.active !== slot) {
+      releaseModel();
+      return;
+    }
     ui.mojoSummary = mojo.summary || '';
     var product = chat.product || '';
     if (mojo.linked && mojo.productHint) product = mojo.productHint;
@@ -1718,11 +1829,15 @@
           ui.pendingReplyAgain = false;
           flushPendingAssessRefresh();
         }
+        releaseModel();
         return;
       }
       response = { ok: false, error: error && error.message ? error.message : 'The draft could not be written.' };
     }
-    if (token !== suggestToken || S.active !== slot) return;
+    if (token !== suggestToken || S.active !== slot) {
+      releaseModel();
+      return;
+    }
     stopWritingClock();
     ui.writingSince = null;
     response = response || { ok: false, error: 'No reply came back.' };
@@ -1786,6 +1901,7 @@
     }
     ui.suggesting = false;
     showDrafts();
+    releaseModel();
     flushPendingAssessRefresh();
   }
 
@@ -1807,6 +1923,15 @@
     }
     else if (action === 'check-scorecard') {
       runAssess();
+    }
+    else if (action === 'cancel-scorecard') {
+      assessToken += 1;
+      if (assessController) assessController.abort();
+      stopAssessWatchdog();
+      ui.assessing = false;
+      ui.assessStatus = '';
+      ui.assessError = 'Scorecard cancelled.';
+      showAssess();
     }
     else if (action === 'intent-override') {
       var mode = el.getAttribute('data-mode');
@@ -1980,7 +2105,7 @@
       }
     } else if (action === 'savesettings') {
       var nextSettings = readSettingsForm();
-      if (!Afrihelp.isLocalModel(nextSettings.model)) {
+      if (!Afrihelp.isLocalModel(nextSettings.model) || (nextSettings.scorecardModel && !Afrihelp.isLocalModel(nextSettings.scorecardModel))) {
         toast(Afrihelp.CLOUD_REFUSAL);
         renderData();
         return;
@@ -2079,6 +2204,11 @@
     else if (target.id === 'ollamaModelPick' && target.value) {
       var modelField = document.getElementById('ollamaModel');
       if (modelField) modelField.value = target.value;
+      settings = readSettingsForm();
+    }
+    else if (target.id === 'scorecardModelPick') {
+      var scorecardField = document.getElementById('scorecardModel');
+      if (scorecardField) scorecardField.value = target.value;
       settings = readSettingsForm();
     }
   });

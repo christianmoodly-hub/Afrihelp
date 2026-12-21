@@ -30,13 +30,20 @@ Live model accuracy is measured on your PC with `npm run assess-bench`. Cursor c
 - Last 40 agent messages; whole evidence pack capped near 1,800 characters.
 - Bot messages are never cited and never shown as evidence.
 
+## Scorecard model
+
+Drafting, intent, and stage logic use the drafting model. The scorecard uses **Scorecard model**. Leave it blank to use the drafting model. The scorecard keep-alive is `2m`. When the scorecard model differs, Afrihelp unloads it after the run. A draft and a scorecard do not run at the same time. If the models differ, only **Check scorecard** starts a run.
+
+**Scorecard questions** defaults to asking each item twice. Asking once is available for the timing experiment. Either way the UI shows Looks met, Looks missing, or Not sure until the agent confirms.
+
 ## Model calls
 
-Two small JSON calls per language item, with opposite polarity:
+Default is two small JSON calls per language item, with opposite polarity. Asking once uses only the positive question.
 
 - Positive: “Does any of these messages …?”
 - Negative: “Is it true that none of these messages …?”
-- Agreeing answers become Looks met or Looks missing. Disagreement or unclear becomes Not sure.
+- With two questions, agreeing answers become Looks met or Looks missing. Disagreement or unclear becomes Not sure.
+- With one question, yes is Looks met, no is Looks missing, and unclear is Not sure.
 - The prompt does not include a yes-only JSON example. That example pushed the small model toward yes.
 - Salutation looks at the last agent message only. Further assistance uses the last 3.
 - The UI shows suggestions, not a bright green Met, until the agent confirms. The summary reads “Looks like 9 of 12. You have confirmed 4.”
@@ -44,7 +51,7 @@ Two small JSON calls per language item, with opposite polarity:
 ## Validation (small-model guardrails)
 
 1. Each language item is two JSON calls. The answer must be `yes`, `no`, or `unclear`. A parse failure makes that item `unsure`.
-2. Looks met requires positive `yes` and negative `no`. Looks missing requires positive `no` and negative `yes`. Any other pair is Not sure.
+2. With two questions, Looks met requires positive `yes` and negative `no`. Looks missing requires positive `no` and negative `yes`. Any other pair is Not sure. With one question, `yes` is Looks met, `no` is Looks missing, and `unclear` is Not sure.
 3. Code decides Mojo profile and the check-in timing. Account verified and the Mojo link can force Validate client and product to missing.
 4. Salutation is judged on the last agent message only. Further assistance and first-contact resolution use the last 3.
 5. UI shows Looks met, Looks missing, or Not sure in a muted style, with the window note and the agent messages considered. A confirmed tick is the agent’s own.
@@ -65,10 +72,11 @@ Two small JSON calls per language item, with opposite polarity:
 npm run assess-bench
 npm run assess-bench -- --raw
 # optional:
-npm run assess-bench -- --model llama3.2
+npm run assess-bench -- --model llama3.2 --polarity double
+npm run assess-bench -- --model llama3.1:8b --polarity single
 ```
 
-Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses non-local models with the same cloud guard as chat, and prints per-item agreement plus group timing.
+Uses cases in `tests/assess-cases/`, calls Ollama at `127.0.0.1:11434`, refuses non-local models with the same cloud guard as chat, and prints agreement, committed accuracy, Not sure rate, false greens, and time. False-green rate above 10% and any parse failure are hard fails. Committed accuracy should be at least 85%. Not sure rate should be at most 40%. Time is reported only.
 
 ## Reply intent (Phase 6.1, split in 6.6)
 
