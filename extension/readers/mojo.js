@@ -19,16 +19,27 @@
     return text;
   }
 
+  function isSecretLabel(label) {
+    return /\b(password|passcode|pass phrase|passphrase|one[-\s]?time(?:\s+(?:secret|pin|password|code))?|otp|secret)\b/i.test(String(label || ''));
+  }
+
+  function scrubSecrets(value) {
+    var text = String(value == null ? '' : value);
+    return text.replace(/\b((?:pppoe|router|wi-?fi|wifi|admin)\s+)?(password|passcode|secret|otp|one[-\s]?time(?:\s+(?:secret|pin|password|code))?)\b(\s*(?:is|=|:)\s*|\s+)([^\s,;]+)/gi, function (all, kind, label, sep) {
+      return String(kind || '') + label + sep + '[redacted]';
+    });
+  }
+
   function cleanCell(node, max) {
     if (!node) return '';
     var text = node.textContent || node.innerText || '';
-    text = redactText(text);
+    text = scrubSecrets(redactText(text));
     if (max && text.length > max) text = text.slice(0, max);
     return text;
   }
 
   function cleanValue(value, max) {
-    var text = redactText(value);
+    var text = scrubSecrets(redactText(value));
     if (max && text.length > max) text = text.slice(0, max);
     return text;
   }
@@ -91,7 +102,11 @@
   }
 
   function okResult(kind, lines, extraReason) {
-    lines = (lines || []).filter(Boolean);
+    lines = (lines || []).map(function (line) { return scrubSecrets(line); }).filter(function (line) {
+      if (!line) return false;
+      var label = String(line).split(':')[0];
+      return !isSecretLabel(label);
+    });
     return {
       ok: true,
       kind: kind,
@@ -410,7 +425,9 @@
         if (next && /\bcol-9\b/.test(String(next.className || ''))) valueWrap = next;
       }
       if (!valueWrap) continue;
+      if (isSecretLabel(label)) return '';
       var input = valueWrap.querySelector('input, textarea, select');
+      if (input && String(input.type || '').toLowerCase() === 'password') return '';
       if (input && 'value' in input) return cleanValue(input.value, 80);
       return cleanCell(valueWrap, 80);
     }

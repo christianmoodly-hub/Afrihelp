@@ -153,17 +153,31 @@
     var crm = '';
     var mojoLinked = !!message.mojoLinked;
     var searching = stage === 'verified' || stage === 'solving' || stage === 'takeover';
+    var queryParts = null;
+    var knowledgeChunks = [];
+    var routers = [];
+    if (message.procedure && message.procedure.url) searching = searching || stage === 'solving' || !!message.procedure.url;
     if (searching) {
       if (mojoLinked) crm = Afrihelp.redact(message.crm || '');
       var status = Afrihelp.redact(message.status || '');
-      query = Afrihelp.buildQuery({
+      try {
+        var knowledge = await loadKnowledge();
+        knowledgeChunks = (knowledge.docs || []).map(function (doc) { return doc.chunk; });
+        routers = Afrihelp.indexRouters(knowledge);
+      } catch (error) {
+        helpError = failureText(error);
+      }
+      queryParts = Afrihelp.buildQueryParts({
         messages: analysis.messages || analysis.promptMessages || [],
         status: status,
-        product: message.product || ''
+        product: message.product || '',
+        screening: message.screening || null,
+        routers: routers
       });
+      query = queryParts.text;
       if (query) {
         try {
-          help = await searchHelp(query, message.product || '');
+          help = await searchHelp(query, message.product || '', queryParts);
         } catch (error) {
           helpError = helpError || failureText(error);
         }
@@ -182,6 +196,7 @@
         kind: 'help',
         title: article.title,
         url: article.url,
+        router: article.router || '',
         score: article.score == null ? '' : article.score,
         excerpt: article.excerpt || article.snippet || '',
         steps: article.steps || [],
@@ -190,8 +205,30 @@
     }).concat((site || []).map(function (page) {
       return { kind: 'site', title: page.title, url: page.url, score: page.score == null ? '' : page.score, excerpt: page.excerpt || '' };
     }));
+    if (message.procedure && message.procedure.declined) {
+      // Unpin stays until the chat changes. Do not pin again on the next draft.
+    }
+    var procedure = await followProcedure({
+      message: message,
+      stage: stage,
+      help: help,
+      chunks: knowledgeChunks,
+      routers: routers,
+      intent: replyIntent,
+      messages: analysis.messages || message.messages || []
+    });
     var displaySources = Afrihelp.selectSources(sources, stage);
     var promptSources = lowConfidence ? [] : displaySources;
+    if (procedure && procedure.source && !procedure.complete) {
+      displaySources = [procedure.source];
+      promptSources = [procedure.source];
+      lowConfidence = false;
+    }
+    var askRouterModel = stage === 'solving' && needsRouterModel(procedure, promptSources, message.messages || [], routers);
+    if (procedure && procedure.complete && !signoff) {
+      closing = true;
+      signoff = false;
+    }
 
     var built = Afrihelp.buildPrompt({
       messages: message.messages || [],
@@ -205,7 +242,9 @@
       mojoLinked: mojoLinked,
       screening: message.screening || null,
       sources: promptSources,
-      replyIntent: analysis.replyIntent || replyIntent
+      replyIntent: analysis.replyIntent || replyIntent,
+      askRouterModel: askRouterModel,
+      procedureComplete: !!(procedure && procedure.complete)
     });
 
     var route = Afrihelp.routeFor(analysis);
@@ -324,7 +363,131 @@
       closing: closing,
       signoff: signoff,
       clearedClosing: clearedClosing,
-      stageNote: stageNote || ''
+      stageNote: stageNote || '',
+      procedure: procedure,
+      askRouterModel: askRouterModel
+    };
+  }
+
+  function sourceRouter(source, routers) {
+    if (!source) return '';
+    if (source.router) return source.router;
+    var hits = Afrihelp.mentionedRouters(source.title || '', routers || []);
+    return hits[0] || '';
+  }
+
+  function needsRouterModel(procedure, sources, messages, routers) {
+    var source = (procedure && procedure.source) || (sources && sources[0]) || null;
+    if (!sourceRouter(source, routers) && !(source && source.router)) return false;
+    var known = Afrihelp.mentionedRouters((messages || []).map(function (item) {
+      return item && item.text ? item.text : '';
+    }).join(' '), routers || []);
+    return known.length === 0;
+  }
+
+  function lastClientText(messages) {
+    var list = messages || [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].from === 'client' && list[i].text) return list[i].text;
+    }
+    return '';
+  }
+
+  async function followProcedure(input) {
+    var message = input.message || {};
+    var prior = message.procedure || null;
+    var help = input.help || [];
+    var chunks = input.chunks || [];
+    if (!Afrihelp.articleSteps || !Afrihelp.shouldPin) return null;
+    if (prior && prior.declined) {
+      return { pinned: false, declined: true, newTopic: false };
+    }
+    var chosenUrl = (prior && prior.url) || '';
+    var chosen = null;
+    if (chosenUrl) {
+      chosen = {
+        title: prior.title,
+        url: prior.url,
+        router: prior.router || '',
+        score: prior.score
+      };
+    } else if (message.procedureUrl) {
+      help.forEach(function (hit) {
+        if (!chosen && hit.url === message.procedureUrl) chosen = hit;
+      });
+    }
+    if (!chosen && help[0]) chosen = help[0];
+    if (!chosen && message.procedureUrl) {
+      chunks.forEach(function (chunk) {
+        if (!chosen && chunk.url === message.procedureUrl) {
+          chosen = { title: chunk.title, url: chunk.url, router: chunk.router || '', score: Afrihelp.RELEVANCE_THRESHOLD };
+        }
+      });
+    }
+    if (!chosen) return null;
+    var steps = Afrihelp.articleSteps(chunks, chosen.url);
+    if (steps.length < 3) return null;
+    if (!prior && !message.procedureUrl && !Afrihelp.shouldPin({
+      stage: input.stage,
+      score: chosen.score,
+      steps: steps,
+      declined: false
+    })) return null;
+    if (!prior && message.procedureUrl && input.stage !== 'solving') return null;
+
+    var previous = prior && prior.step ? prior.step : 1;
+    var tracked = { step: previous, ok: true };
+    if (!message.skipStepTrack) {
+      tracked = await Afrihelp.trackProcedureStep({
+        steps: steps,
+        previous: previous,
+        messages: input.messages,
+        model: message.model,
+        num_ctx: message.num_ctx,
+        keep_alive: message.keep_alive,
+        num_thread: message.num_thread,
+        signal: message.signal
+      });
+    } else if (message.trackedStep) {
+      tracked = { step: Afrihelp.acceptTrackedStep(message.trackedStep, previous, steps.length), ok: true };
+    }
+    var pin = {
+      title: chosen.title,
+      url: chosen.url,
+      router: chosen.router || sourceRouter(chosen, input.routers),
+      score: chosen.score,
+      steps: steps,
+      step: tracked.step
+    };
+    var complete = Afrihelp.procedureComplete(pin, input.intent, lastClientText(input.messages));
+    var latestText = lastClientText(input.messages);
+    var newTopic = false;
+    if (!complete && latestText && input.intent === 'new_question') {
+      var latestHits = Afrihelp.retrieve(chunks, latestText, { product: message.product || '', limit: 12 });
+      var pinnedLatest = null;
+      latestHits.forEach(function (hit) {
+        if (!pinnedLatest && hit.url === chosen.url) pinnedLatest = hit;
+      });
+      newTopic = Afrihelp.looksLikeNewTopic({
+        intent: input.intent,
+        latestHit: latestHits[0],
+        pinnedHit: pinnedLatest || { url: chosen.url, title: chosen.title, score: 0 }
+      });
+    }
+    return {
+      pinned: true,
+      title: pin.title,
+      url: pin.url,
+      router: pin.router,
+      score: pin.score,
+      step: pin.step,
+      total: steps.length,
+      steps: steps,
+      complete: complete,
+      newTopic: newTopic,
+      candidates: Afrihelp.otherProcedureCandidates(help, pin.url),
+      source: complete ? null : Afrihelp.pinnedSource(pin),
+      trackOk: tracked.ok
     };
   }
 
@@ -352,9 +515,9 @@
     return knowledgeIndex;
   }
 
-  async function searchHelp(query, product) {
+  async function searchHelp(query, product, parts) {
     if (!query || query.length < 3) return [];
-    var hits = Afrihelp.retrieve(await loadKnowledge(), query, { product: product || '', limit: 8 });
+    var hits = Afrihelp.retrieve(await loadKnowledge(), query, { product: product || '', limit: 8, parts: parts || null });
     var confident = !!(hits[0] && Afrihelp.isConfident(hits[0].score));
     var steps = confident ? Afrihelp.stepsForReply(query, hits) : [];
     if (steps.length === 1) {
@@ -370,6 +533,7 @@
       return {
         title: hit.title,
         url: hit.url,
+        router: hit.router || '',
         score: hit.score,
         excerpt: String(excerpt || '').slice(0, 1800),
         steps: replySteps,

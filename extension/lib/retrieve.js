@@ -290,20 +290,112 @@
     }).filter(Boolean);
   }
 
-  function buildQuery(input) {
+  function compactRouter(value) {
+    return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  }
+
+  function indexRouters(chunks) {
+    var seen = {};
+    var list = [];
+    var docs = chunks && chunks.docs ? chunks.docs.map(function (doc) { return doc.chunk; }) : (chunks || []);
+    docs.forEach(function (chunk) {
+      var router = String(chunk && chunk.router || '').trim();
+      if (!router || seen[router]) return;
+      seen[router] = 1;
+      list.push(router);
+    });
+    return list;
+  }
+
+  function routerParts(router) {
+    var words = String(router || '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+    var models = [];
+    var brandWords = [];
+    words.forEach(function (word) {
+      if (/\d/.test(word) && word.length >= 3) models.push(word.toLowerCase());
+      else if (!/\d/.test(word)) brandWords.push(word);
+    });
+    return {
+      compact: compactRouter(router),
+      brand: compactRouter(brandWords.join('')),
+      models: models
+    };
+  }
+
+  function mentionedRouters(text, routers) {
+    var blob = String(text || '');
+    var compact = compactRouter(blob);
+    var lower = blob.toLowerCase();
+    var hits = [];
+    (routers || []).forEach(function (router) {
+      var parts = routerParts(router);
+      var matched = false;
+      if (parts.compact && compact.indexOf(parts.compact) !== -1) matched = true;
+      if (!matched) {
+        parts.models.forEach(function (model) {
+          if (matched) return;
+          if (lower.indexOf(model) !== -1 || compact.indexOf(compactRouter(model)) !== -1) matched = true;
+        });
+      }
+      if (!matched && parts.brand && parts.brand.length >= 4 && compact.indexOf(parts.brand) !== -1) matched = true;
+      if (matched && hits.indexOf(router) === -1) hits.push(router);
+    });
+    return hits;
+  }
+
+  function chatBlob(messages) {
+    return (messages || []).map(function (message) {
+      if (!message || message.system || message.from === 'system') return '';
+      return String(message.text || '');
+    }).join(' ');
+  }
+
+  function chatProblem(input) {
+    input = input || {};
+    if (input.screening && input.screening.summary) {
+      return String(input.screening.summary).replace(/\s+/g, ' ').trim();
+    }
+    var list = input.messages || [];
+    var i;
+    for (i = 0; i < list.length; i++) {
+      if (root.Afrihelp.isProblemMessage && root.Afrihelp.isProblemMessage(list[i])) {
+        return String(list[i].text || '').replace(/\s+/g, ' ').trim();
+      }
+    }
+    return '';
+  }
+
+  function buildQueryParts(input) {
     input = input || {};
     var clients = clientTexts(input.messages).filter(function (text) {
       return !isFillerMessage(text);
     });
     var recentClients = clients.slice(-2);
-    var recentOutgoing = outgoingTexts(input.messages).slice(-2);
-    var parts = [];
-    if (input.product) parts.push(String(input.product));
-    if (input.status) parts.push(String(input.status));
-    recentClients.forEach(function (text) { parts.push(text); });
-    recentOutgoing.forEach(function (text) { parts.push(text); });
+    var recent = recentClients.concat(outgoingTexts(input.messages).slice(-2));
+    var routers = input.routers || [];
+    var hardware = mentionedRouters(chatBlob(input.messages), routers).join(' ');
+    var problem = chatProblem(input);
+    var support = [];
+    if (input.product) support.push(String(input.product));
+    if (input.status) support.push(String(input.status));
+    var latestClient = recentClients.length ? recentClients[recentClients.length - 1] : '';
+    // Expand the standing problem, not a later step, so a wifi-name aside cannot rewrite the query.
+    var core = expandQuery([support.join(' '), problem, hardware, latestClient].join(' '));
+    var text = (core + ' ' + recent.join(' ')).replace(/\s+/g, ' ').trim();
+    return {
+      problem: problem,
+      hardware: hardware,
+      recent: recent.join(' '),
+      latestClient: latestClient,
+      support: support.join(' '),
+      routers: mentionedRouters([problem, hardware, chatBlob(input.messages)].join(' '), routers),
+      text: text
+    };
+  }
+
+  function buildQuery(input) {
     // Never include the next-reply instruction in retrieval.
-    return expandQuery(parts.join(' ').replace(/\s+/g, ' ').trim());
+    return buildQueryParts(input).text;
   }
 
   function prepareKnowledge(chunks) {
@@ -431,17 +523,39 @@
     var expandedTokens = tokenize(expandedText);
     var weighted = [];
     var seenToken = {};
-    originalTokens.forEach(function (token) {
-      seenToken[token] = 1;
-      weighted.push({ token: token, weight: 1 });
-    });
-    expandedTokens.forEach(function (token) {
-      if (seenToken[token]) return;
-      seenToken[token] = 1;
-      weighted.push({ token: token, weight: 0.45 });
-    });
+    function remember(token, weight) {
+      if (!token) return;
+      if (seenToken[token] != null) {
+        if (weight > seenToken[token]) {
+          seenToken[token] = weight;
+          weighted.forEach(function (item) {
+            if (item.token === token) item.weight = weight;
+          });
+        }
+        return;
+      }
+      seenToken[token] = weight;
+      weighted.push({ token: token, weight: weight });
+    }
+    function addPart(text, weight) {
+      tokenize(normalize(text)).forEach(function (token) { remember(token, weight); });
+      tokenize(expandQuery(text)).forEach(function (token) { remember(token, weight * 0.45); });
+    }
+    if (options.parts) {
+      addPart(options.parts.problem, 2.6);
+      addPart(options.parts.hardware, 2.4);
+      addPart(options.parts.support, 1.15);
+      addPart(options.parts.recent, 0.7);
+    } else {
+      originalTokens.forEach(function (token) { remember(token, 1); });
+      expandedTokens.forEach(function (token) { remember(token, 0.45); });
+    }
     if (!weighted.length) return [];
-    var namedModel = /ws5200|ws7100|ax3|ex511|\b825\b|huawei|tp-?link|d-?link/i.test(query);
+    var catalog = indexRouters(index);
+    var chatRouters = (options.parts && options.parts.routers && options.parts.routers.length)
+      ? options.parts.routers
+      : mentionedRouters(query, catalog);
+    var namedModel = chatRouters.length > 0;
     var meshOk = mentionsMesh(query);
     var hostingUpload = wantsHostingUpload(query);
     var ranked = [];
@@ -449,11 +563,42 @@
       var chunkProduct = String(doc.chunk.product || '');
       if (hardFilterProduct && !productMatches(hardFilterProduct, chunkProduct)) return;
       var score = bm25(index, doc, weighted) + titleBoost(index, doc, originalTokens, originalText, expandedText);
-      score += intentBoost(doc, query);
+      var intentText = options.parts
+        ? [options.parts.problem, options.parts.latestClient].join(' ')
+        : query;
+      score += intentBoost(doc, intentText);
       if (boostProduct && productMatches(boostProduct, chunkProduct)) score *= PRODUCT_MATCH_BOOST;
-      if (!namedModel && doc.chunk.router) score *= 0.55;
+      var rankText = options.parts ? [options.parts.problem, options.parts.hardware, query].join(' ') : query;
+      if (/\bfibre\b|\bfiber\b/i.test(rankText) && !/\bdhcp\b/i.test(rankText) && /pppoe/i.test(String(doc.chunk.title || ''))) {
+        score *= 1.08;
+      }
+      if (/\bfibre\b|\bfiber\b/i.test(rankText) && !/\bdhcp\b/i.test(rankText) && /\bdhcp\b/i.test(String(doc.chunk.title || ''))) {
+        score *= 0.92;
+      }
+      var chunkRouters = doc.chunk.router
+        ? [doc.chunk.router]
+        : mentionedRouters(String(doc.chunk.title || ''), catalog);
+      if (!namedModel && (doc.chunk.router || chunkRouters.length)) score *= 0.55;
+      else if (namedModel && chunkRouters.length) {
+        var same = chunkRouters.some(function (router) { return chatRouters.indexOf(router) !== -1; });
+        if (!same) {
+          var sameBrand = chunkRouters.some(function (router) {
+            var brand = routerParts(router).brand;
+            return chatRouters.some(function (wanted) { return brand && brand === routerParts(wanted).brand; });
+          });
+          score *= sameBrand ? 0.85 : 0.42;
+        } else {
+          score *= 1.4;
+        }
+      }
       if (!meshOk && isMeshArticle(doc)) score *= 0.12;
       if (wantsRouterAdminAccess(query) && isWifiCredentialArticle(doc)) score *= 0.2;
+      if (options.parts && isWifiCredentialArticle(doc)) {
+        var latest = String(options.parts.latestClient || '');
+        var wifiAsk = INTENTS.some(function (intent) { return intent.id === 'wifi-name' && intent.test.test(latest); });
+        var onlineProblem = /cannot get online|no internet|not connecting|get online/i.test(String(options.parts.problem || ''));
+        if (onlineProblem && !wifiAsk) score *= 0.35;
+      }
       if (!hostingUpload && isUploadNoiseArticle(doc)) score *= 0.18;
       if (score <= 0) return;
       ranked.push({
@@ -542,6 +687,10 @@
   root.Afrihelp.isConfident = isConfident;
   root.Afrihelp.expandQuery = expandQuery;
   root.Afrihelp.buildQuery = buildQuery;
+  root.Afrihelp.buildQueryParts = buildQueryParts;
+  root.Afrihelp.indexRouters = indexRouters;
+  root.Afrihelp.mentionedRouters = mentionedRouters;
+  root.Afrihelp.chatProblem = chatProblem;
   root.Afrihelp.productMatches = productMatches;
   root.Afrihelp.prepareKnowledge = prepareKnowledge;
   root.Afrihelp.retrieve = retrieve;

@@ -33,6 +33,8 @@ On the Data tab: drafting model name, an optional scorecard model (blank means t
 
 The header has the extension logo and a **Dark theme** / **Light theme** button. The choice is saved with the other settings.
 
+If the dashboard chat is opened after messages are already there, the side panel asks whether those outgoing messages were yours. The answer is stored as a number only, and forgotten after 7 days. `npm run retrieval-bench` prints the top Help Centre sources for an invented fibre activation chat. `npm run flow-bench` asks the local drafting model which setup step that chat is on.
+
 ## What stays on this PC
 
 Chat text is sent only to Ollama at `127.0.0.1:11434`. Help Centre and Afrihost website lookups go to `*.afrihost.com`. Nothing else is called.

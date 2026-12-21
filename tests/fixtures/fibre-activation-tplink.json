@@ -1,0 +1,342 @@
+{
+  "name": "Invented fibre activation on a TP-Link router",
+  "product": "Fibre",
+  "status": "Account verified. Fibre installation is complete.",
+  "verified": true,
+  "expectedStage": "solving",
+  "messages": [
+    {
+      "from": "client",
+      "text": "Hi"
+    },
+    {
+      "from": "you",
+      "text": "Hello, how can I help you today?"
+    },
+    {
+      "from": "client",
+      "text": "The fibre was installed yesterday and I still cannot get online on the TP-Link router."
+    },
+    {
+      "from": "you",
+      "text": "Sorry the new line is not working. Please send your ID number so I can open the account."
+    },
+    {
+      "from": "client",
+      "text": "[id]"
+    },
+    {
+      "from": "you",
+      "text": "Thank you. I am confirming the account now."
+    },
+    {
+      "from": "client",
+      "text": "The order is in my name and the line was installed at the house."
+    },
+    {
+      "from": "you",
+      "text": "The account is verified. Which router did the installer leave with you?"
+    },
+    {
+      "from": "client",
+      "text": "It is a TP-Link. The sticker underneath says EX511."
+    },
+    {
+      "from": "you",
+      "text": "Thanks. Please check that the router is powered and the cable from the fibre box is in the WAN port."
+    },
+    {
+      "from": "client",
+      "text": "The power light is on and the cable is plugged in, but nothing loads."
+    },
+    {
+      "from": "you",
+      "text": "Good, the hardware looks connected. Next we open the router page."
+    },
+    {
+      "from": "client",
+      "text": "I have never opened a router page before."
+    },
+    {
+      "from": "you",
+      "text": "Join the wifi name printed on the router sticker, or use a network cable."
+    },
+    {
+      "from": "client",
+      "text": "I am connected to the router wifi now."
+    },
+    {
+      "from": "you",
+      "text": "Open a browser and enter the router address from the sticker."
+    },
+    {
+      "from": "client",
+      "text": "The router login page is open and it asks for a password."
+    },
+    {
+      "from": "you",
+      "text": "Create a router password you can remember and confirm it."
+    },
+    {
+      "from": "client",
+      "text": "I saved a new password for the router page."
+    },
+    {
+      "from": "you",
+      "text": "Next the router needs the fibre login. I am sending your login details by SMS."
+    },
+    {
+      "from": "client",
+      "text": "The SMS has not arrived yet."
+    },
+    {
+      "from": "you",
+      "text": "Please wait a moment, the SMS can take a short while."
+    },
+    {
+      "from": "client",
+      "text": "The SMS arrived. Where do I type the fibre login?"
+    },
+    {
+      "from": "you",
+      "text": "On the router page, choose the fibre login option and enter the username and password from the SMS."
+    },
+    {
+      "from": "client",
+      "text": "I entered the fibre login and the router says it is connected."
+    },
+    {
+      "from": "you",
+      "text": "Please open a website and tell me if it loads."
+    },
+    {
+      "from": "client",
+      "text": "A website opened. The line is working now."
+    },
+    {
+      "from": "you",
+      "text": "Good. We can change the router password if the first one was only temporary."
+    },
+    {
+      "from": "client",
+      "text": "Yes, I want to change the router password."
+    },
+    {
+      "from": "you",
+      "text": "Open the router password setting on the same page."
+    },
+    {
+      "from": "client",
+      "text": "The password setting is open."
+    },
+    {
+      "from": "you",
+      "text": "Enter the current router password, then the new one, and save."
+    },
+    {
+      "from": "client",
+      "text": "The router password is changed."
+    },
+    {
+      "from": "you",
+      "text": "Next we can rename the wifi if you want."
+    },
+    {
+      "from": "client",
+      "text": "How do I change the wifi name?"
+    },
+    {
+      "from": "you",
+      "text": "Open the wireless settings on the router page."
+    },
+    {
+      "from": "client",
+      "text": "I can see the wireless settings."
+    },
+    {
+      "from": "you",
+      "text": "Replace the wifi name with one you will recognise, then save."
+    },
+    {
+      "from": "client",
+      "text": "The wifi name is saved."
+    },
+    {
+      "from": "you",
+      "text": "Reconnect your phone to the new wifi name."
+    },
+    {
+      "from": "client",
+      "text": "The phone is back on the new wifi."
+    },
+    {
+      "from": "you",
+      "text": "Please also set a wifi password you can remember."
+    },
+    {
+      "from": "client",
+      "text": "The wifi password is saved."
+    },
+    {
+      "from": "you",
+      "text": "Open a website once more to confirm the line still works."
+    },
+    {
+      "from": "client",
+      "text": "The website still loads."
+    },
+    {
+      "from": "you",
+      "text": "The fibre activation and router setup are done."
+    },
+    {
+      "from": "client",
+      "text": "Thank you, that is all for now."
+    },
+    {
+      "from": "you",
+      "text": "Is there anything else I can assist with?"
+    },
+    {
+      "from": "client",
+      "text": "No, that is everything."
+    },
+    {
+      "from": "you",
+      "text": "Thank you for contacting Afrihost. Have a good day."
+    },
+    {
+      "from": "client",
+      "text": "Thanks again."
+    },
+    {
+      "from": "you",
+      "text": "You are welcome."
+    },
+    {
+      "from": "client",
+      "text": "One last check, the wifi is still connected."
+    },
+    {
+      "from": "you",
+      "text": "Good to hear the wifi stayed connected."
+    },
+    {
+      "from": "client",
+      "text": "The laptop is online too."
+    },
+    {
+      "from": "you",
+      "text": "Glad both devices are online."
+    },
+    {
+      "from": "client",
+      "text": "That is all from my side."
+    },
+    {
+      "from": "you",
+      "text": "Thank you. Have a good evening."
+    },
+    {
+      "from": "client",
+      "text": "Bye."
+    },
+    {
+      "from": "you",
+      "text": "Goodbye."
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "verification",
+      "through": 6,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": "hardware",
+      "through": 9,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": "router-login",
+      "through": 17,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        10,
+        12
+      ]
+    },
+    {
+      "id": "pppoe-login",
+      "through": 23,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        19,
+        20
+      ]
+    },
+    {
+      "id": "router-password",
+      "through": 29,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        12,
+        14
+      ]
+    },
+    {
+      "id": "wifi-name",
+      "through": 35,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "step": [
+        21,
+        22
+      ]
+    }
+  ],
+  "forbidTop": "How to change your Huawei Fibre routers WiFi name and password"
+}

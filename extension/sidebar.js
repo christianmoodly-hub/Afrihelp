@@ -7,6 +7,7 @@
   var mojoLinks = {};
   var mojoSnapshot = {};
   var mojoLinkNote = '';
+  var procedurePins = {};
   var lastMojoClientKey = '';
   var STAGES = [['opening', 'Opening'], ['troubleshooting', 'Troubleshooting'], ['closing', 'Closing']];
   var PRODUCTS = ['AirMobile', 'LTE', 'Fibre', 'VoIP', 'Hosting', 'Billing', 'Other'];
@@ -153,6 +154,7 @@
     chat.product = '';
     chat.checks = {};
     chat.assessOverrides = {};
+    clearProcedure(activeChatId());
     chat.cancel = false;
     chat.signup = false;
     chat.waitingSince = null;
@@ -329,31 +331,66 @@
     return 'botBaseline:' + String(chatId || '');
   }
 
+  async function readBaselineStore() {
+    var data = await chrome.storage.local.get(Afrihelp.BASELINE_STORE_KEY);
+    var store = Afrihelp.pruneBaselines(data[Afrihelp.BASELINE_STORE_KEY] || {}, Date.now());
+    return store;
+  }
+
+  async function writeBaselineStore(store) {
+    var payload = {};
+    payload[Afrihelp.BASELINE_STORE_KEY] = Afrihelp.pruneBaselines(store, Date.now());
+    await chrome.storage.local.set(payload);
+  }
+
   async function withBotBaseline(chat) {
     if (!chat || !chat.ok) return chat;
     if (chat.reader !== 'afrihost-dashboard') {
       chat.botBaseline = chat.botBaseline || 0;
+      chat.baselinePending = false;
       return chat;
     }
     var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
     if (!reader || !reader.applyBotBaseline) return chat;
     var chatId = String(chat.chatId || '');
+    var outgoing = reader.countOutgoing(chat.messages);
     if (!chatId) {
+      var unnamed = Afrihelp.baselineDecision({ outgoingCount: outgoing, screening: chat.screening });
+      if (unnamed.pending) {
+        chat.baselinePending = true;
+        chat.botBaseline = null;
+        chat.baselinePreselect = unnamed.preselect;
+        return chat;
+      }
       reader.applyBotBaseline(chat, 0);
+      chat.baselinePending = false;
       return chat;
     }
-    var key = botBaselineKey(chatId);
-    var stored = await chrome.storage.session.get(key);
-    var baseline;
-    if (Object.prototype.hasOwnProperty.call(stored, key)) {
-      baseline = Number(stored[key]) || 0;
-    } else {
-      baseline = chat.screening ? reader.countOutgoing(chat.messages) : 0;
-      var payload = {};
-      payload[key] = baseline;
-      await chrome.storage.session.set(payload);
+    var store = await readBaselineStore();
+    var stored = Afrihelp.storedBaseline(store, chatId, Date.now());
+    if (!stored) {
+      var legacy = await chrome.storage.session.get(botBaselineKey(chatId));
+      if (Object.prototype.hasOwnProperty.call(legacy, botBaselineKey(chatId))) {
+        stored = { n: Number(legacy[botBaselineKey(chatId)]) || 0, seenAt: Date.now() };
+      }
     }
-    reader.applyBotBaseline(chat, baseline);
+    var decision = Afrihelp.baselineDecision({
+      stored: stored,
+      outgoingCount: outgoing,
+      screening: chat.screening
+    });
+    if (decision.pending) {
+      chat.baselinePending = true;
+      chat.botBaseline = null;
+      chat.baselinePreselect = decision.preselect;
+      ui.baselinePick = ui.baselinePickChat === chatId ? ui.baselinePick : false;
+      return chat;
+    }
+    store = Afrihelp.touchBaseline(store, chatId, decision.baseline, Date.now());
+    await writeBaselineStore(store);
+    reader.applyBotBaseline(chat, decision.baseline);
+    chat.baselinePending = false;
+    chat.baselinePreselect = '';
     return chat;
   }
 
@@ -365,11 +402,14 @@
     baseline = Math.max(0, Number(baseline) || 0);
     var chatId = String(chat.chatId || '');
     if (chatId) {
-      var payload = {};
-      payload[botBaselineKey(chatId)] = baseline;
-      await chrome.storage.session.set(payload);
+      var store = await readBaselineStore();
+      store = Afrihelp.touchBaseline(store, chatId, baseline, Date.now());
+      await writeBaselineStore(store);
     }
     reader.applyBotBaseline(chat, baseline);
+    chat.baselinePending = false;
+    chat.baselinePreselect = '';
+    ui.baselinePick = false;
     ui.transcript = chat;
     saveContext();
     render();
@@ -433,12 +473,74 @@
     }).join('');
   }
 
+  function lateJoinHtml() {
+    var chat = ui.transcript;
+    if (!chat || !chat.ok || !chat.baselinePending) return '';
+    var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
+    var outgoing = reader ? reader.countOutgoing(chat.messages) : 0;
+    var suggested = chat.baselinePreselect === 'all-ai' ? ' suggested' : '';
+    var html = '<div class="card late-join" id="lateJoin"><p><b>I joined late. How many of the messages so far were yours?</b></p>' +
+      '<div class="row">' +
+      '<button type="button" class="btn" data-act="late-mine">All of them are mine</button>' +
+      '<button type="button" class="btn' + suggested + '" data-act="late-ai">None are mine, the AI wrote them</button>' +
+      '<button type="button" class="btn" data-act="late-pick">I\'ll pick</button>' +
+      '</div>' +
+      '<p class="muted">Until you answer, outgoing messages are labelled Agent, and the scorecard stays off.</p>';
+    if (ui.baselinePick) {
+      html += '<p class="muted">Mark where the AI intake ends.</p><div class="row">' +
+        '<button type="button" class="btn small" data-act="bot-mine">These are mine</button> ' +
+        '<button type="button" class="btn small" data-act="bot-all-ai">Mark all so far as AI intake</button></div>';
+      var seen = 0;
+      (chat.messages || []).forEach(function (message) {
+        if (!message || (message.from !== 'you' && message.from !== 'bot' && message.from !== 'agent')) return;
+        seen += 1;
+        html += '<p class="muted">Outgoing ' + seen + ': ' + esc(Afrihelp.redact(String(message.text || '').slice(0, 80))) +
+          ' <button type="button" class="btn small" data-act="late-mark" data-n="' + seen + '">AI intake ends here</button></p>';
+      });
+      if (!outgoing) html += '<p class="muted">No outgoing messages to mark.</p>';
+    }
+    return html + '</div>';
+  }
+
+  function procedureHtml() {
+    var pin = ui.procedure;
+    if (!pin || !pin.pinned) return '';
+    var html = '<p class="muted" id="procedurePin">Following: ' + esc(pin.title || '') +
+      ' · step ' + esc(String(pin.step || 1)) + ' of ' + esc(String(pin.total || 0)) +
+      ' · <button type="button" class="btn small" data-act="procedure-change">Change</button>' +
+      ' · <button type="button" class="btn small" data-act="procedure-unpin">Unpin</button></p>';
+    if (pin.newTopic) {
+      html += '<p class="muted" id="procedureNewTopic">This looks like a new topic. Unpin? ' +
+        '<button type="button" class="btn small" data-act="procedure-unpin">Unpin</button> ' +
+        '<button type="button" class="btn small" data-act="procedure-keep">Keep following</button></p>';
+    }
+    if (ui.procedureChange) {
+      html += '<div class="procedure-change">';
+      (pin.candidates || []).forEach(function (item, index) {
+        html += '<p><button type="button" class="btn small" data-act="procedure-pick" data-i="' + index + '">' +
+          esc(item.title || 'Untitled') + '</button></p>';
+      });
+      if (!(pin.candidates || []).length) html += '<p class="muted">No other sources to follow.</p>';
+      html += '</div>';
+    }
+    return html;
+  }
+
+  function clearProcedure(chatId) {
+    var id = String(chatId || '');
+    if (id && procedurePins[id]) delete procedurePins[id];
+    if (!id || id === activeChatId()) {
+      ui.procedure = null;
+      ui.procedureChange = false;
+    }
+  }
+
   function dashboardMetaInner() {
     var chat = ui.transcript;
     if (!chat || !chat.ok || chat.reader !== 'afrihost-dashboard') return '';
     var parts = [];
     var baseline = Number(chat.botBaseline) || 0;
-    if (baseline > 0 || chat.screening) {
+    if (!chat.baselinePending && (baseline > 0 || chat.screening)) {
       parts.push(
         '<p class="muted">Treating ' + baseline + ' outgoing message' + (baseline === 1 ? '' : 's') +
         ' as the Afrihost AI intake. ' +
@@ -588,7 +690,8 @@
 
   function checkScorecardButton(chat) {
     var active = !!(chat && (chat.closing === 'ask' || chat.closing === 'signoff' || ui.assessResult || ui.assessing));
-    return '<button class="btn' + (active ? ' primary' : '') + '" data-act="check-scorecard"' + (ui.assessing ? ' disabled' : '') + '>Check scorecard</button>';
+    var blocked = !!(ui.transcript && ui.transcript.baselinePending);
+    return '<button class="btn' + (active ? ' primary' : '') + '" data-act="check-scorecard"' + ((ui.assessing || blocked) ? ' disabled' : '') + '>Check scorecard</button>';
   }
 
   function checkinVisible() {
@@ -852,7 +955,7 @@
         lines.push('AI screening summary: ' + (screening.summary || ''));
         lines.push('AI screening identified: ' + (screening.identified === false ? 'false' : 'null'));
       }
-      lines.push('Bot baseline: ' + (transcript.botBaseline == null ? 0 : transcript.botBaseline));
+      lines.push('Bot baseline: ' + (transcript.baselinePending ? 'unanswered' : (transcript.botBaseline == null ? 0 : transcript.botBaseline)));
       var botCount = 0;
       var agentCount = 0;
       var clientCount = 0;
@@ -899,7 +1002,7 @@
       return '<button class="btn small" data-act="copycheckin" data-id="' + macro.id + '">' + esc(macro.label) + '</button>';
     }).join('');
     if (settings.simpleView !== false) {
-      $('#app').innerHTML =
+      $('#app').innerHTML = lateJoinHtml() + procedureHtml() +
         '<div class="card">' + statusLineInner() +
         '<div class="row"><button class="btn" data-act="readchat">Read chat</button></div></div>' +
         '<div id="drafts">' + suggestionInner() + '</div>' +
@@ -908,7 +1011,7 @@
         moreToolsInner(chat, stageText, slots, checks) +
         '</details>';
     } else {
-      $('#app').innerHTML = '<div class="slots">' + slots + '</div>' +
+      $('#app').innerHTML = lateJoinHtml() + procedureHtml() + '<div class="slots">' + slots + '</div>' +
         '<div class="card"><div id="transcript" class="transcript">' + transcriptInner() + '</div>' +
         '<div id="dashboardMeta">' + dashboardMetaInner() + '</div>' +
         mojoStatusHtml() +
@@ -1222,6 +1325,7 @@
         var nextChatId = String(chat.chatId);
         if (previousChatId && previousChatId !== nextChatId) {
           delete mojoLinks[previousChatId];
+          clearProcedure(previousChatId);
           mojoSnapshot = {};
           mojoLinkNote = '';
           resetChatBoundary(S.chats[slot]);
@@ -1231,6 +1335,8 @@
       }
     }
     ui.transcript = chat;
+    ui.procedure = (chat && chat.chatId && procedurePins[String(chat.chatId)]) || null;
+    if (ui.procedure && ui.procedure.declined) ui.procedure = null;
     var current = S.chats[slot];
     var changed = false;
     if (chat && chat.ok && current && !current.product) {
@@ -1630,6 +1736,11 @@
       showAssess();
       return;
     }
+    if (ui.transcript.baselinePending) {
+      ui.assessError = 'Answer the question at the top before checking the scorecard.';
+      showAssess();
+      return;
+    }
     if (options.skipClosing && ui.suggesting) {
       pendingAssessRefresh = true;
       return;
@@ -1826,6 +1937,8 @@
         num_thread: settings.num_thread,
         crm: mojo.linked ? (mojo.text || '') : '',
         screening: (ui.transcript && ui.transcript.screening) || null,
+        procedure: procedurePins[String((ui.transcript && ui.transcript.chatId) || '')] || null,
+        procedureUrl: ui.procedurePickUrl || '',
         signal: controller.signal,
         onSources: function (sources) {
           if (token !== suggestToken || S.active !== slot) return;
@@ -1873,6 +1986,14 @@
       save();
     }
     ui.help = response.help || [];
+    var procedureChatId = String((ui.transcript && ui.transcript.chatId) || '');
+    if (response.procedure && response.procedure.pinned && procedureChatId) {
+      procedurePins[procedureChatId] = response.procedure;
+      ui.procedure = response.procedure;
+    } else if (procedureChatId && procedurePins[procedureChatId] && procedurePins[procedureChatId].declined) {
+      ui.procedure = null;
+    }
+    ui.procedurePickUrl = '';
     ui.lowConfidence = !!response.lowConfidence;
     ui.suggestError = response.ok === false ? (response.error || 'Llama did not answer.') : '';
     ui.modelNote = response.adjusted ? 'The model asked for the ID again, so this reply was replaced with a short confirmation.' : '';
@@ -2016,20 +2137,56 @@
       var report = debugReport();
       if (report) copy(report);
     }
-    else if (action === 'bot-mine') {
+    else if (action === 'bot-mine' || action === 'late-mine') {
       setBotBaseline(0);
     }
-    else if (action === 'bot-all-ai') {
+    else if (action === 'bot-all-ai' || action === 'late-ai') {
       var reader = Afrihelp.readers && Afrihelp.readers.afrihostDashboard;
       var outgoing = reader && ui.transcript
         ? reader.countOutgoing(ui.transcript.messages)
         : 0;
       setBotBaseline(outgoing);
     }
+    else if (action === 'late-pick') {
+      ui.baselinePick = true;
+      ui.baselinePickChat = ui.transcript && ui.transcript.chatId ? String(ui.transcript.chatId) : '';
+      render();
+    }
+    else if (action === 'late-mark') {
+      setBotBaseline(Number(el.getAttribute('data-n')) || 0);
+    }
+    else if (action === 'procedure-change') {
+      ui.procedureChange = !ui.procedureChange;
+      render();
+    }
+    else if (action === 'procedure-unpin') {
+      var unpinId = activeChatId();
+      if (unpinId) procedurePins[unpinId] = { declined: true };
+      ui.procedure = null;
+      ui.procedureChange = false;
+      render();
+    }
+    else if (action === 'procedure-keep') {
+      if (ui.procedure) ui.procedure.newTopic = false;
+      var keepId = activeChatId();
+      if (keepId && procedurePins[keepId]) procedurePins[keepId].newTopic = false;
+      render();
+    }
+    else if (action === 'procedure-pick') {
+      var pick = ui.procedure && ui.procedure.candidates && ui.procedure.candidates[+el.getAttribute('data-i')];
+      if (pick && pick.url) {
+        var pickId = activeChatId();
+        if (pickId) delete procedurePins[pickId];
+        ui.procedurePickUrl = pick.url;
+        ui.procedureChange = false;
+        runSuggest();
+      }
+    }
     else if (action === 'clear') {
       if (confirm('Clear this chat?')) {
         var clearedId = activeChatId();
         if (clearedId) delete mojoLinks[clearedId];
+        clearProcedure(clearedId);
         mojoSnapshot = {};
         mojoLinkNote = '';
         S.chats[S.active] = freshChat(S.active);
