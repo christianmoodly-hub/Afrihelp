@@ -22,6 +22,8 @@ button{font:inherit}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.danger{color:var(--bad)}
 .btn.small{padding:3px 8px;font-size:12px}
+.btn.suggested{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.late-join{border-color:var(--warn)}
 .slots{display:flex;gap:6px;overflow:auto;margin-bottom:10px;padding-bottom:2px}
 .slot{display:flex;flex-direction:column;gap:2px;text-align:left;padding:8px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;cursor:pointer;min-width:128px}
 .slot.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}

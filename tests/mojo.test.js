@@ -190,6 +190,21 @@ describe('mojo reader', () => {
     }
   });
 
+  it('never outputs a password, PPPoE password, router password, or one-time secret', async () => {
+    const secrets = ['fibre-pass-EXAMPLE-91', 'pppoe-pass-EXAMPLE-17', 'router-pass-EXAMPLE-44', 'otp-EXAMPLE-208811'];
+    const detail = await mojo.readMojo(load('product-secrets.html'));
+    assert.equal(detail.ok, true);
+    const notes = await mojo.readMojo(load('product-secrets.html'), { includeNotes: true });
+    const blob = String(detail.text || '') + '\n' + String(notes.text || '');
+    secrets.forEach((secret) => {
+      assert.equal(blob.includes(secret), false, secret + ' leaked in ' + blob);
+    });
+    assert.match(detail.text, /Home Fibre 50/);
+    const draft = 'I am sending your login details by SMS.';
+    secrets.forEach((secret) => assert.equal(draft.includes(secret), false));
+    assert.match(draft, /login details by SMS/);
+  });
+
   it('never uses click/focus/dispatchEvent/submit/value= or innerHTML=', async () => {
     const files = [
       path.join(__dirname, '../extension/readers/mojo.js'),

@@ -222,6 +222,15 @@
     var lines = ['Reference steps:'];
     chosen.forEach(function (source) {
       lines.push((source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
+      if (source.pinned) {
+        lines.push('The client is on step ' + source.step + ' of ' + source.stepTotal + '.');
+        lines.push('Steps: ' + source.stepList);
+        lines.push('Give only the current step, in your own words. The next step is context for you. Do not paste the rest of the procedure.');
+        (source.steps || []).forEach(function (step, index) {
+          lines.push((index === 0 ? 'Current step: ' : 'Next step: ') + step);
+        });
+        return;
+      }
       if (source.steps && source.steps.length) {
         if (source.steps.length === 1) lines.push('Give exactly this one step. Do not add another step.');
         source.steps.forEach(function (step, index) {
@@ -339,6 +348,12 @@
       else if (decision.stage === 'verified' || decision.stage === 'takeover') crm = clip(input.crm, 2000);
     }
     var lines = ['Stage: ' + decision.stage, 'Rules: ' + stageRules(decision)].concat(extraRules(decision));
+    if (solving && input.askRouterModel) {
+      lines.push('The source steps depend on the router model, and this chat has not yet shown which router the client has. Ask the client to type the model name printed on the sticker underneath the router. Ask for typed text. Do not ask for a photo.');
+    }
+    if (solving && input.procedureComplete) {
+      lines.push('The client has finished the last step of this procedure. Do not start another procedure. Follow the closing flow.');
+    }
     if (solving) {
       if (status) lines.push('Already done: ' + status);
       if (instruction) lines.push('Next reply: ' + instruction);

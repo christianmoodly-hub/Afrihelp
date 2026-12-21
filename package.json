@@ -7,6 +7,8 @@
     "bench": "node tests/bench.js",
     "assess-bench": "node tests/assess-bench.js",
     "intent-bench": "node tests/intent-bench.js",
+    "retrieval-bench": "node tests/retrieval-bench.js",
+    "flow-bench": "node tests/flow-bench.js",
     "knowledge": "node tools/build-knowledge.mjs"
   },
   "devDependencies": {

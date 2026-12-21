@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Afrihelp Chat Helper",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Drafts WhatsApp replies with Llama running on this PC. You copy the text. It never sends a message.",
   "minimum_chrome_version": "116",
   "action": {

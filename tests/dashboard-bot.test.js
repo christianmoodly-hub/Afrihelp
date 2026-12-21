@@ -76,8 +76,16 @@ test('These are mine (baseline 0) treats intake lines as the agent', function ()
   assert.equal(analysis.agentSpoken, true);
 });
 
-test('no screening card implies baseline 0 default', function () {
-  // Mirrors sidebar default: without screening, first-seen baseline is 0.
+test('first sight of outgoing messages does not guess the baseline', function () {
+  const AfrihelpBaseline = require('./loadAfrihelp').loadAfrihelp([
+    'extension/lib/baseline.js'
+  ].map(function (file) { return require('node:path').join(require('./loadAfrihelp').root, file); }));
+  const decision = AfrihelpBaseline.baselineDecision({
+    outgoingCount: 1,
+    screening: null
+  });
+  assert.equal(decision.pending, true);
+  assert.equal(decision.baseline, null);
   const chat = {
     screening: null,
     messages: msgs([
@@ -85,12 +93,9 @@ test('no screening card implies baseline 0 default', function () {
       ['client', 'Hi']
     ])
   };
-  const baseline = chat.screening ? Afrihelp.readers.afrihostDashboard.countOutgoing(chat.messages) : 0;
-  assert.equal(baseline, 0);
-  apply(chat, baseline);
-  const analysis = Afrihelp.analyse({ messages: chat.messages });
-  assert.equal(analysis.agentSpoken, true);
-  assert.equal(chat.messages[0].from, 'you');
+  const built = Afrihelp.buildPrompt({ messages: chat.messages });
+  assert.equal(built.user.includes('Afrihost AI:'), false);
+  assert.equal(built.user.includes('Agent: Hi from agent'), true);
 });
 
 test('screening hint appears on early stages only', function () {
