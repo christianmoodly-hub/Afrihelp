@@ -437,32 +437,19 @@
     })) return null;
     if (!prior && message.procedureUrl && input.stage !== 'solving') return null;
 
-    var previous = {
-      part: prior && prior.part ? prior.part : 1,
-      step: prior && prior.step ? prior.step : 1
-    };
     var clientCount = Afrihelp.clientMessageCount ? Afrihelp.clientMessageCount(input.messages) : 0;
-    var holdManual = !!(prior && prior.manual && Number(prior.manualClientCount) === clientCount);
-    var tracked = { part: previous.part, step: previous.step, ok: true, pendingBack: prior && prior.pendingBack };
-    if (holdManual) {
-      tracked = { part: previous.part, step: previous.step, ok: true, pendingBack: null };
-    } else if (!message.skipStepTrack) {
-      tracked = await Afrihelp.trackProcedureStep({
-        parts: parts,
-        previous: previous,
-        pendingBack: prior && prior.pendingBack,
-        messages: input.messages,
-        model: message.model,
-        num_ctx: message.num_ctx,
-        keep_alive: message.keep_alive,
-        num_thread: message.num_thread,
-        signal: message.signal
-      });
-    } else if (message.trackedStep) {
-      var accepted = Afrihelp.acceptTrackedPlace(message.trackedStep, parts, previous);
-      var smoothed = Afrihelp.smoothPlace(parts, previous, accepted, prior && prior.pendingBack);
-      tracked = { part: smoothed.place.part, step: smoothed.place.step, ok: true, pendingBack: smoothed.pendingBack };
-    }
+    var tracked = await Afrihelp.followStepPointer({
+      parts: parts,
+      prior: prior,
+      messages: input.messages,
+      skipDone: !!message.skipStepTrack,
+      model: message.model,
+      num_ctx: message.num_ctx,
+      keep_alive: message.keep_alive,
+      num_thread: message.num_thread,
+      signal: message.signal
+    });
+    var holdManual = tracked.mechanism === 'manual';
     var pin = {
       title: chosen.title,
       url: chosen.url,
@@ -502,12 +489,20 @@
       steps: steps,
       manual: holdManual,
       manualClientCount: holdManual ? clientCount : null,
-      pendingBack: tracked.pendingBack || null,
+      stepKnown: !!tracked.stepKnown,
+      mechanism: tracked.mechanism || 'unknown',
+      given: tracked.given || null,
+      done: tracked.done || null,
+      judgedClientCount: clientCount,
+      copiedStep: prior && prior.copiedStep && Number(prior.copiedAgentCount) === (Afrihelp.agentMessageCount ? Afrihelp.agentMessageCount(input.messages) : 0)
+        ? prior.copiedStep
+        : null,
+      copiedAgentCount: prior && prior.copiedStep ? prior.copiedAgentCount : null,
       complete: complete,
       newTopic: newTopic,
       candidates: Afrihelp.otherProcedureCandidates(help, pin.url),
-      source: complete ? null : Afrihelp.pinnedSource(pin),
-      trackOk: tracked.ok
+      source: complete || !tracked.stepKnown ? null : Afrihelp.pinnedSource(pin),
+      trackOk: true
     };
   }
 

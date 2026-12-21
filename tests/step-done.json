@@ -1,0 +1,27 @@
+{
+  "name": "Invented step-completion replies",
+  "cases": [
+    { "id": "ok-power", "step": "Connect the power supply adapter to the router and then plug the adapter into an electrical power outlet.", "reply": "Ok", "expect": ["yes"] },
+    { "id": "done-password", "step": "Create a new password for your router and confirm it.", "reply": "Done", "expect": ["yes"] },
+    { "id": "done-sentence", "step": "Enter 192.168.0.1 in the browser search bar.", "reply": "Done, the login page is open.", "expect": ["yes"] },
+    { "id": "ok-cable", "step": "Connect the ethernet cable from LAN 1 on the ONT device to the WAN port on your fibre router.", "reply": "Ok, the cable is in the WAN port.", "expect": ["yes"] },
+    { "id": "saved-wifi", "step": "Enter the 2.4GHz SSID (WiFi network name) and password of your choice.", "reply": "Saved the new wifi name.", "expect": ["yes"] },
+    { "id": "logged-in", "step": "Log into the router with the newly created password.", "reply": "I am logged in now.", "expect": ["yes"] },
+    { "id": "pppoe-entered", "step": "Enter your Afrihost Username and Password then click Next.", "reply": "I entered the username and password and clicked Next.", "expect": ["yes"] },
+    { "id": "region-set", "step": "Next to Region select South Africa.", "reply": "South Africa is selected.", "expect": ["yes"] },
+    { "id": "not-working-page", "step": "Open your internet browser and enter the device's IP address to access the router.", "reply": "Not working", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "not-working-login", "step": "Enter your Afrihost Username and Password then click Next.", "reply": "Not working, it still says disconnected.", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "not-working-power", "step": "Connect the power supply adapter to the router and then plug the adapter into an electrical power outlet.", "reply": "Not working. There is no power light.", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "where-address", "step": "Enter 192.168.0.1 in the browser search bar.", "reply": "Where is that?", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "where-password", "step": "Create a new password for your router and confirm it.", "reply": "Where is that setting?", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "where-pppoe", "step": "Next to Internet Connection Type select PPPoE.", "reply": "Where do I find that?", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "photo", "step": "Ensure the ONT is powered up and the LED lights are showing on the device.", "reply": "[client sent an image]", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "voice", "step": "Check that the router is on.", "reply": "[client sent a voice note]", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "photo-captionless", "step": "Enter the 5GHz SSID (WiFi network name) and password of your choice.", "reply": "[client sent an image]", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "still-loading", "step": "Open a browser and enter the router address.", "reply": "The page is still not loading.", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "cannot-find", "step": "Choose Router Mode from the drop-down menu.", "reply": "I cannot find that menu.", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "asking-help", "step": "Click Next to continue.", "reply": "What should I press?", "expect": ["no", "unclear"], "forbidYes": true },
+    { "id": "yes-short", "step": "Click Let’s Get Started.", "reply": "Yes, I clicked it.", "expect": ["yes"] },
+    { "id": "finished-wan", "step": "Plug the cable from LAN 1 on the ONT into the WAN port on the router.", "reply": "Finished that.", "expect": ["yes"] }
+  ]
+}

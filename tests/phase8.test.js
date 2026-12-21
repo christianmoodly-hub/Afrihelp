@@ -69,6 +69,7 @@ test('unanswered outgoing messages are labelled Agent, never Afrihost AI', funct
 
 test('fibre activation checkpoints keep the router setup or activation article on top', function () {
   fixture.checkpoints.forEach(function (checkpoint) {
+    if (checkpoint.pointerOnly) return;
     const result = hitsFor(checkpoint.through);
     const top = result.hits[0] && result.hits[0].title;
     assert.equal(
@@ -114,7 +115,7 @@ test('the TP-Link PPPoE article keeps procedure lists and drops package contents
   assert.ok(parts[1].label.length <= 40);
 });
 
-test('step tracker keeps the previous step when the model is out of range', async function () {
+test('a step place is kept only when it belongs to the parsed lists', function () {
   const parts = [
     { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
     { label: 'Set up', steps: ['five', 'six', 'seven', 'eight', 'nine'] }
@@ -128,52 +129,70 @@ test('step tracker keeps the previous step when the model is out of range', asyn
   samePlace(Afrihelp.acceptTrackedPlace({ part: 3, step: 1 }, parts, { part: 1, step: 3 }), 1, 3);
   samePlace(Afrihelp.acceptTrackedPlace({ part: 1, step: 2.5 }, parts, { part: 1, step: 3 }), 1, 3);
   samePlace(Afrihelp.acceptTrackedPlace('nope', parts, { part: 1, step: 3 }), 1, 3);
-  Afrihelp.callOllama = async function () {
-    return { text: '{"part": 2, "step": 1}' };
-  };
-  Afrihelp.structuredFormat = async function (schema) { return schema; };
-  const tracked = await Afrihelp.trackProcedureStep({
-    parts: parts,
-    previous: { part: 1, step: 3 },
-    messages: [{ from: 'client', text: 'The login page is open.' }],
-    model: 'llama3.2'
-  });
-  assert.equal(tracked.part, 2);
-  assert.equal(tracked.step, 1);
-  Afrihelp.callOllama = async function () {
-    return { text: '{"part": 9, "step": 9}' };
-  };
-  const bad = await Afrihelp.trackProcedureStep({
-    parts: parts,
-    previous: { part: 1, step: 2 },
-    messages: [{ from: 'client', text: 'Still on the same page.' }],
-    model: 'llama3.2'
-  });
-  assert.equal(bad.part, 1);
-  assert.equal(bad.step, 2);
 });
 
-test('step smoothing limits jumps and needs two matching backward answers', function () {
-  const parts = [
-    { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
-    { label: 'Set up', steps: ['five', 'six', 'seven', 'eight', 'nine'] }
-  ];
-  const forward = Afrihelp.smoothPlace(parts, { part: 1, step: 1 }, { part: 2, step: 3 }, null);
-  assert.equal(forward.place.part, 1);
-  assert.equal(forward.place.step, 4);
-  const firstBack = Afrihelp.smoothPlace(parts, { part: 2, step: 2 }, { part: 1, step: 4 }, null);
-  assert.equal(firstBack.place.part, 2);
-  assert.equal(firstBack.place.step, 2);
-  assert.equal(firstBack.pendingBack.part, 1);
-  assert.equal(firstBack.pendingBack.step, 4);
-  const secondBack = Afrihelp.smoothPlace(parts, firstBack.place, { part: 1, step: 4 }, firstBack.pendingBack);
-  assert.equal(secondBack.place.part, 1);
-  assert.equal(secondBack.place.step, 4);
-  const otherBack = Afrihelp.smoothPlace(parts, { part: 2, step: 2 }, { part: 1, step: 3 }, firstBack.pendingBack);
-  assert.equal(otherBack.place.part, 2);
-  assert.equal(otherBack.place.step, 2);
-  assert.equal(otherBack.pendingBack.part, 1);
-  assert.equal(otherBack.pendingBack.step, 3);
+test('the agent message sets the step, and a client message does not move it by itself', async function () {
+  const url = (index.chunks.find(function (chunk) { return chunk.title === setupTitle; }) || {}).url;
+  const parts = Afrihelp.articleParts(index.chunks, url);
+  const matched = Afrihelp.matchAgentSteps(parts, [
+    { from: 'you', text: 'Please plug the power adapter into the router and then into the wall.' }
+  ]);
+  assert.equal(matched.part, 1);
+  assert.equal(matched.step, 1);
+  assert.equal(Afrihelp.matchAgentSteps(parts, [
+    { from: 'you', text: 'Hello, how can I help you today?' }
+  ]), null);
+  const clientOnly = await Afrihelp.followStepPointer({
+    parts: parts,
+    messages: [{ from: 'client', text: 'Done, the power light is on.' }],
+    skipDone: true
+  });
+  assert.equal(clientOnly.stepKnown, false);
+  assert.equal(clientOnly.mechanism, 'unknown');
+});
+
+test('a yes answer advances one step, and a copied draft beats the lexical match', async function () {
+  const url = (index.chunks.find(function (chunk) { return chunk.title === setupTitle; }) || {}).url;
+  const parts = Afrihelp.articleParts(index.chunks, url);
+  Afrihelp.callOllama = async function () { return { text: '{"done":"yes"}' }; };
+  Afrihelp.structuredFormat = async function (schema) { return schema; };
+  const advanced = await Afrihelp.followStepPointer({
+    parts: parts,
+    messages: [
+      { from: 'you', text: 'Please plug the power adapter into the router and then into the wall.' },
+      { from: 'client', text: 'Done, the power light is on.' }
+    ],
+    model: 'llama3.2'
+  });
+  assert.equal(advanced.part, 1);
+  assert.equal(advanced.step, 2);
+  assert.equal(advanced.mechanism, 'yes/no advance');
+  Afrihelp.callOllama = async function () { return { text: '{"done":"no"}' }; };
+  const stayed = await Afrihelp.followStepPointer({
+    parts: parts,
+    messages: [
+      { from: 'you', text: 'Please plug the power adapter into the router and then into the wall.' },
+      { from: 'client', text: 'Not working' }
+    ],
+    model: 'llama3.2'
+  });
+  assert.equal(stayed.part, 1);
+  assert.equal(stayed.step, 1);
+  assert.equal(stayed.stepKnown, true);
+  const copied = await Afrihelp.followStepPointer({
+    parts: parts,
+    prior: {
+      copiedStep: { part: 2, step: 3 },
+      copiedAgentCount: 1,
+      part: 1,
+      step: 1
+    },
+    messages: [{ from: 'you', text: 'Please plug the power adapter into the router and then into the wall.' }],
+    skipDone: true
+  });
+  assert.equal(copied.part, 2);
+  assert.equal(copied.step, 3);
+  assert.equal(copied.mechanism, 'copied draft');
 });
 
 test('manual step buttons move across parts and mark the pin as manual', function () {
@@ -181,6 +200,7 @@ test('manual step buttons move across parts and mark the pin as manual', functio
     pinned: true,
     part: 1,
     step: 4,
+    stepKnown: true,
     parts: [
       { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
       { label: 'Set up', steps: ['five', 'six', 'seven'] }
@@ -191,10 +211,14 @@ test('manual step buttons move across parts and mark the pin as manual', functio
   assert.equal(next.step, 1);
   assert.equal(next.partTotal, 3);
   assert.equal(next.manual, true);
+  assert.equal(next.stepKnown, true);
   const back = Afrihelp.applyProcedureAction(next, { type: 'move', delta: -1 });
   assert.equal(back.part, 1);
   assert.equal(back.step, 4);
   assert.equal(back.manual, true);
+  const copied = Afrihelp.applyProcedureAction(next, { type: 'copy', agentCount: 2 });
+  assert.equal(copied.copiedStep.part, 2);
+  assert.equal(copied.copiedStep.step, 1);
 });
 
 test('pin, Change, unpin, and a new-topic prompt stay under user control', function () {
