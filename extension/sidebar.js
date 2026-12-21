@@ -506,7 +506,9 @@
     var pin = ui.procedure;
     if (!pin || !pin.pinned) return '';
     var html = '<p class="muted" id="procedurePin">Following: ' + esc(pin.title || '') +
-      ' · step ' + esc(String(pin.step || 1)) + ' of ' + esc(String(pin.total || 0)) +
+      ' · part ' + esc(String(pin.part || 1)) + ', step ' + esc(String(pin.step || 1)) + ' of ' + esc(String(pin.partTotal || pin.total || 0)) +
+      ' · <button type="button" class="btn small" data-act="procedure-prev" aria-label="Previous step">◀</button>' +
+      '<button type="button" class="btn small" data-act="procedure-next" aria-label="Next step">▶</button>' +
       ' · <button type="button" class="btn small" data-act="procedure-change">Change</button>' +
       ' · <button type="button" class="btn small" data-act="procedure-unpin">Unpin</button></p>';
     if (pin.newTopic) {
@@ -2154,6 +2156,22 @@
     }
     else if (action === 'late-mark') {
       setBotBaseline(Number(el.getAttribute('data-n')) || 0);
+    }
+    else if (action === 'procedure-prev' || action === 'procedure-next') {
+      var moveId = activeChatId();
+      var currentPin = moveId && procedurePins[moveId];
+      if (currentPin && currentPin.pinned && Afrihelp.applyProcedureAction) {
+        var moved = Afrihelp.applyProcedureAction(currentPin, {
+          type: 'move',
+          delta: action === 'procedure-next' ? 1 : -1
+        });
+        moved.manualClientCount = Afrihelp.clientMessageCount
+          ? Afrihelp.clientMessageCount((ui.transcript && ui.transcript.messages) || [])
+          : 0;
+        procedurePins[moveId] = moved;
+        ui.procedure = moved;
+        runSuggest();
+      }
     }
     else if (action === 'procedure-change') {
       ui.procedureChange = !ui.procedureChange;
