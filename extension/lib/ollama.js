@@ -235,6 +235,20 @@
   root.Afrihelp.fetchOllamaVersion = fetchOllamaVersion;
   root.Afrihelp.structuredFormat = structuredFormat;
 
+  // keep_alive 0 unloads the model after this request. Used when the scorecard
+  // model is not the drafting model, so the larger model does not stay in RAM.
+  root.Afrihelp.unloadModel = async function (modelName) {
+    var name = String(modelName || '').trim();
+    if (!name) return false;
+    await assertLocalBeforeChat(name);
+    var response = await fetch('http://127.0.0.1:11434/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ model: name, prompt: '', keep_alive: 0, stream: false })
+    });
+    return !!(response && response.ok);
+  };
+
   root.Afrihelp.checkOllama = async function (input) {
     var selected = settingsOf(input).model;
     var tagModels;

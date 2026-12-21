@@ -47,7 +47,12 @@ function pad(value, width) {
 
 async function main() {
   var model = argValue('--model') || 'llama3.2';
+  var polarity = argValue('--polarity') || 'double';
   var showRaw = hasFlag('--raw');
+  if (polarity !== 'single' && polarity !== 'double') {
+    console.error('Use --polarity single or --polarity double.');
+    process.exit(2);
+  }
   if (!Afrihelp.isLocalModel(model)) {
     console.error(Afrihelp.CLOUD_REFUSAL);
     process.exit(2);
@@ -78,7 +83,7 @@ async function main() {
     'further_assistance', 'salutation', 'validate_client_product', 'retention'
   ];
 
-  console.log('Assess bench · model ' + model + ' · ' + cases.length + ' cases');
+  console.log('Assess bench · model ' + model + ' · polarity ' + polarity + ' · ' + cases.length + ' cases');
   console.log('');
 
   for (var i = 0; i < cases.length; i++) {
@@ -89,7 +94,8 @@ async function main() {
       model: model,
       num_ctx: 4096,
       temperature: 0,
-      keep_alive: '30m',
+      keep_alive: '2m',
+      polarity: polarity,
       accountVerified: !!fixture.accountVerified,
       cancelHint: !!fixture.cancelHint,
       mojoLink: fixture.mojoLink || null,
@@ -108,7 +114,7 @@ async function main() {
     var agrees = 0;
     var details = [];
     ids.forEach(function (id) {
-      if (!itemStats[id]) itemStats[id] = { agree: 0, total: 0 };
+      if (!itemStats[id]) itemStats[id] = { agree: 0, total: 0, unsure: 0, committed: 0, committedRight: 0 };
       if (!falseGreen[id]) falseGreen[id] = 0;
       if (!metCount[id]) metCount[id] = 0;
       itemStats[id].total += 1;
@@ -116,6 +122,11 @@ async function main() {
       var got = gotItem.verdict || '(none)';
       var want = expected[id];
       var ok = got === want;
+      if (got === 'unsure') itemStats[id].unsure += 1;
+      else {
+        itemStats[id].committed += 1;
+        if (ok) itemStats[id].committedRight += 1;
+      }
       if (got === 'met') metCount[id] += 1;
       if (got === 'met' && (want === 'missing' || want === 'unsure')) falseGreen[id] += 1;
       if (showRaw && (!ok || gotItem.parseError)) {
@@ -141,10 +152,25 @@ async function main() {
   console.log('Agreement by item');
   Object.keys(itemStats).sort().forEach(function (id) {
     var row = itemStats[id];
-    var rate = row.total ? row.agree / row.total : 0;
+    console.log(pad(id, 28) + row.agree + '/' + row.total);
+  });
+  console.log('');
+  console.log('Committed accuracy and Not sure rate');
+  Object.keys(itemStats).sort().forEach(function (id) {
+    var row = itemStats[id];
+    var committedRate = row.committed ? row.committedRight / row.committed : null;
+    var unsureRate = row.total ? row.unsure / row.total : 0;
     var flag = '';
-    if (languageItems.indexOf(id) !== -1) flag = rate >= 0.75 ? ' PASS' : ' FAIL';
-    console.log(pad(id, 28) + row.agree + '/' + row.total + flag);
+    if (languageItems.indexOf(id) !== -1) {
+      flag = (committedRate != null && committedRate >= 0.85 ? ' PASS' : ' FAIL') + ' committed accuracy at least 85%';
+      flag += (unsureRate <= 0.40 ? ' · PASS' : ' · FAIL') + ' Not sure rate at most 40%';
+    }
+    var committedText = committedRate == null
+      ? 'n/a'
+      : row.committedRight + '/' + row.committed + ' (' + Math.round(committedRate * 100) + '%)';
+    console.log(pad(id, 28) + 'committed ' + committedText +
+      ' · Not sure ' + row.unsure + '/' + row.total +
+      ' (' + Math.round(unsureRate * 100) + '%)' + flag);
   });
   var greenTotal = 0;
   var metTotal = 0;
@@ -160,14 +186,16 @@ async function main() {
   });
   var overallRate = metTotal ? greenTotal / metTotal : 0;
   console.log('Overall false greens: ' + greenTotal + ' / ' + metTotal + ' met (' + Math.round(overallRate * 100) + '%)');
-  console.log((overallRate <= 0.10 ? 'PASS' : 'FAIL') + ' overall false-green rate at most 10%');
+  var greenOk = overallRate <= 0.10;
+  console.log((greenOk ? 'PASS' : 'FAIL') + ' overall false-green rate at most 10%');
   console.log('Parse failures: ' + parseFails);
   console.log((parseFails === 0 ? 'PASS' : 'FAIL') + ' 0 parse failures');
+  if (!greenOk || parseFails !== 0) process.exitCode = 1;
   if (caseTimes.length) {
     var avg = caseTimes.reduce(function (sum, value) { return sum + value; }, 0) / caseTimes.length;
     var max = Math.max.apply(null, caseTimes);
     console.log('Scorecard time avg ' + Math.round(avg) + 'ms, max ' + max + 'ms');
-    console.log((max <= 40000 ? 'PASS' : 'FAIL') + ' each scorecard under 40s');
+    console.log('Time is reported only. It depends on the model chosen.');
   }
 }
 

@@ -29,7 +29,7 @@ If `Ctrl+Shift+H` does nothing, open `chrome://extensions/shortcuts` (Edge: `edg
 
 ## Settings
 
-On the Data tab: model name, context size (`num_ctx`, default 4096), temperature (default 0.3), and how long Ollama keeps the model loaded (`keep_alive`, default `30m`). These are stored in `chrome.storage.local` and sent with every reply.
+On the Data tab: drafting model name, an optional scorecard model (blank means the drafting model), scorecard questions (ask each item twice by default, or once), context size (`num_ctx`, default 4096), temperature (default 0.3), and how long Ollama keeps the drafting model loaded (`keep_alive`, default `30m`). These are stored in `chrome.storage.local`. Cloud models are refused. The scorecard keeps its model loaded for 2 minutes, and unloads it straight away when it is not the drafting model.
 
 ## What stays on this PC
 

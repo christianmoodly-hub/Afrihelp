@@ -522,6 +522,7 @@
       }), 'Answer with JSON only.', prompt);
       return parseYesNoJson(result && result.text);
     } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
       return false;
     }
   }
@@ -1027,9 +1028,8 @@
     return 'unsure';
   }
 
-  async function callItem(settings, id, messages, onProgress) {
-    var meta = ITEM_META[id];
-    if (onProgress) onProgress('Checking ' + ((meta && meta.label) || id) + '…');
+  async function callItem(settings, id, messages, onProgress, polarity) {
+    polarity = polarity === 'single' ? 'single' : 'double';
     var window = itemWindow(id, messages);
     if (!window.messages.length) {
       return {
@@ -1051,6 +1051,7 @@
     };
     var shown = formatItemWindow(window);
     async function ask(question) {
+      if (onProgress) onProgress();
       var prompt = [
         question,
         'Answer yes, no, or unclear.',
@@ -1069,9 +1070,16 @@
     var raw = '';
     try {
       var positive = await ask(questions.positive);
-      var negative = await ask(questions.negative);
-      raw = 'pos ' + String(positive.raw || '') + ' | neg ' + String(negative.raw || '');
-      var verdict = combinePolarity(positive.answer, negative.answer);
+      var negative = null;
+      var verdict;
+      if (polarity === 'single') {
+        raw = 'pos ' + String(positive.raw || '');
+        verdict = verdictFromAnswer(positive.answer);
+      } else {
+        negative = await ask(questions.negative);
+        raw = 'pos ' + String(positive.raw || '') + ' | neg ' + String(negative.raw || '');
+        verdict = combinePolarity(positive.answer, negative.answer);
+      }
       return {
         id: id,
         verdict: verdict,
@@ -1085,10 +1093,12 @@
         raw: raw,
         parseError: '',
         positive: positive.answer,
-        negative: negative.answer,
+        negative: negative ? negative.answer : '',
+        polarity: polarity,
         timings: positive.timings || {}
       };
     } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
       return {
         id: id,
         verdict: 'unsure',
@@ -1126,12 +1136,14 @@
     var evidenceBlock = formatEvidenceBlock(evidence);
     var closingEvidence = evidence.slice(Math.max(0, evidence.length - CLOSING_EVIDENCE));
     var closingBlock = formatEvidenceBlock(closingEvidence);
+    var polarity = input.polarity === 'single' ? 'single' : 'double';
     var settings = {
       model: input.model || 'llama3.2',
       num_ctx: input.num_ctx || 4096,
-      keep_alive: input.keep_alive || '30m',
+      keep_alive: input.keep_alive || '2m',
       num_thread: input.num_thread,
-      signal: input.signal
+      signal: input.signal,
+      onCall: input.onCall
     };
 
     var modelItems = [];
@@ -1141,11 +1153,23 @@
     var verifyCount = 0;
     var stats = evidenceStats(messages, evidence);
     var validateCode = codeValidateClient(input);
+    var stepIndex = 0;
+    var stepTotal = evidence.length ? 9 : 1;
 
-    cancelApplies = await clientWantsCancel(settings, messages, onProgress);
+    function reportStep(label) {
+      stepIndex += 1;
+      if (onProgress) onProgress('Checking ' + label + ' (' + stepIndex + ' of ' + stepTotal + ')…');
+    }
+
+    if (input.onCall) input.onCall();
+    reportStep('cancel check');
+    cancelApplies = await clientWantsCancel(settings, messages, null);
+    if (evidence.length && cancelApplies) stepTotal = 10;
 
     async function runModelItem(id) {
-      var item = await callItem(settings, id, messages, onProgress);
+      var meta = ITEM_META[id];
+      reportStep((meta && meta.label) || id);
+      var item = await callItem(settings, id, messages, input.onCall || null, polarity);
       itemTimings[id] = item.timings || {};
       if (id === 'validate_client_product') {
         if (!validateCode.ok) {
