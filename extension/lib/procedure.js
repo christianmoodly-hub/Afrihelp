@@ -13,6 +13,9 @@
   // Set from the TP-Link step bench. A match must clear the score and beat the runner-up.
   var STEP_MATCH_THRESHOLD = 4;
   var STEP_MATCH_MARGIN = 1.2;
+  // Words in this share of Help Centre chunks are near-universal and do not count as content.
+  var STEP_UNIVERSAL_SHARE = 0.1;
+  var STEP_MIN_CONTENT = 2;
 
   function clip(value, max) {
     var text = String(value || '').replace(/\s+/g, ' ').trim();
@@ -225,6 +228,55 @@
       .replace(/5\s*ghz/gi, ' band5 ');
   }
 
+  function setStepCorpus(indexOrChunks) {
+    if (!indexOrChunks) {
+      root.Afrihelp.stepCorpus = null;
+      return null;
+    }
+    if (indexOrChunks.docs && indexOrChunks.df) {
+      root.Afrihelp.stepCorpus = indexOrChunks;
+      return indexOrChunks;
+    }
+    if (root.Afrihelp.prepareKnowledge) {
+      root.Afrihelp.stepCorpus = root.Afrihelp.prepareKnowledge(indexOrChunks);
+      return root.Afrihelp.stepCorpus;
+    }
+    return null;
+  }
+
+  function stepCorpusIndex() {
+    return root.Afrihelp.stepCorpus || null;
+  }
+
+  function stepQueryTokens(text) {
+    var folded = foldBandTokens(text);
+    if (root.Afrihelp.queryTokens) return root.Afrihelp.queryTokens(folded);
+    return String(folded || '').toLowerCase().split(/[^a-z0-9]+/).filter(function (word) {
+      return word.length > 2;
+    });
+  }
+
+  function tokenShare(corpus, token) {
+    if (!corpus || !corpus.n) return 0;
+    return ((corpus.df && corpus.df[token]) || 0) / corpus.n;
+  }
+
+  function isContentToken(corpus, token) {
+    if (!token) return false;
+    if (!corpus || !corpus.n) return true;
+    return tokenShare(corpus, token) < STEP_UNIVERSAL_SHARE;
+  }
+
+  function tokenWeight(corpus, localDf, localN, token) {
+    if (corpus && root.Afrihelp.tokenIdf) return root.Afrihelp.tokenIdf(corpus, token);
+    if (corpus) {
+      var docs = (corpus.df && corpus.df[token]) || 0;
+      return Math.log(1 + (corpus.n - docs + 0.5) / (docs + 0.5));
+    }
+    var localDocs = localDf[token] || 0;
+    return Math.log(1 + (localN - localDocs + 0.5) / (localDocs + 0.5));
+  }
+
   function scoreStepQuery(parts, query) {
     var docs = stepDocuments(parts).map(function (doc) {
       return {
@@ -232,28 +284,76 @@
         url: doc.url,
         text: foldBandTokens(doc.text),
         part: doc.part,
-        step: doc.step
+        step: doc.step,
+        tokens: stepQueryTokens(doc.text)
       };
     });
-    if (!docs.length || !String(query || '').trim() || !root.Afrihelp.retrieve) return [];
-    var hits = root.Afrihelp.retrieve(docs, foldBandTokens(query), { limit: docs.length });
-    return (hits || []).map(function (hit) {
-      var found = docs.filter(function (doc) { return doc.url === hit.url; })[0];
-      return {
-        part: found ? found.part : 0,
-        step: found ? found.step : 0,
-        score: Number(hit.score) || 0
-      };
-    }).filter(function (hit) { return hit.part && hit.step; });
+    if (!docs.length || !String(query || '').trim()) return [];
+    var queryTokens = stepQueryTokens(query);
+    if (!queryTokens.length) return [];
+    var corpus = stepCorpusIndex();
+    var localDf = {};
+    docs.forEach(function (doc) {
+      var seen = {};
+      doc.tokens.forEach(function (token) {
+        if (seen[token]) return;
+        seen[token] = 1;
+        localDf[token] = (localDf[token] || 0) + 1;
+      });
+    });
+    var localN = docs.length;
+    var avgdl = 0;
+    docs.forEach(function (doc) { avgdl += doc.tokens.length || 1; });
+    avgdl = avgdl / docs.length;
+    var ranked = [];
+    docs.forEach(function (doc) {
+      var tf = {};
+      doc.tokens.forEach(function (token) { tf[token] = (tf[token] || 0) + 1; });
+      var present = {};
+      doc.tokens.forEach(function (token) { present[token] = 1; });
+      var score = 0;
+      var contentMatches = 0;
+      var seenContent = {};
+      var k1 = 1.2;
+      var b = 0.75;
+      var length = doc.tokens.length || 1;
+      queryTokens.forEach(function (token) {
+        if (!present[token]) return;
+        var weight = tokenWeight(corpus, localDf, localN, token);
+        var freq = tf[token] || 0;
+        var norm = freq * (k1 + 1) / (freq + k1 * (1 - b + b * length / avgdl));
+        score += weight * norm;
+        if (isContentToken(corpus, token) && !seenContent[token]) {
+          seenContent[token] = 1;
+          contentMatches += 1;
+        }
+      });
+      if (score <= 0) return;
+      ranked.push({
+        part: doc.part,
+        step: doc.step,
+        score: score,
+        contentMatches: contentMatches
+      });
+    });
+    ranked.sort(function (a, b) { return b.score - a.score; });
+    return ranked;
   }
 
   function acceptStepMatch(hits) {
     if (!hits || !hits.length) return null;
     var best = hits[0];
     var second = hits[1] ? hits[1].score : 0;
+    if (best.contentMatches < STEP_MIN_CONTENT) return null;
     if (best.score < STEP_MATCH_THRESHOLD) return null;
     if (best.score - second < STEP_MATCH_MARGIN) return null;
-    return { part: best.part, step: best.step, score: best.score, second: second };
+    return {
+      part: best.part,
+      step: best.step,
+      score: best.score,
+      second: second,
+      contentMatches: best.contentMatches
+    };
   }
 
   function agentMessages(messages) {
@@ -584,6 +684,7 @@
   root.Afrihelp.shiftPlace = shiftPlace;
   root.Afrihelp.matchAgentSteps = matchAgentSteps;
   root.Afrihelp.scoreStepQuery = scoreStepQuery;
+  root.Afrihelp.setStepCorpus = setStepCorpus;
   root.Afrihelp.askStepDone = askStepDone;
   root.Afrihelp.followStepPointer = followStepPointer;
   root.Afrihelp.pinnedSource = pinnedSource;
@@ -594,5 +695,7 @@
   root.Afrihelp.agentMessageCount = agentMessageCount;
   root.Afrihelp.STEP_MATCH_THRESHOLD = STEP_MATCH_THRESHOLD;
   root.Afrihelp.STEP_MATCH_MARGIN = STEP_MATCH_MARGIN;
+  root.Afrihelp.STEP_UNIVERSAL_SHARE = STEP_UNIVERSAL_SHARE;
+  root.Afrihelp.STEP_MIN_CONTENT = STEP_MIN_CONTENT;
   root.Afrihelp.DONE_SCHEMA = DONE_SCHEMA;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

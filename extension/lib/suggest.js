@@ -527,6 +527,7 @@
     var data = await response.json();
     knowledgeIndex = Afrihelp.prepareKnowledge(data.chunks || []);
     knowledgeIndex.fetchedAt = data.fetchedAt || '';
+    if (Afrihelp.setStepCorpus) Afrihelp.setStepCorpus(knowledgeIndex);
     return knowledgeIndex;
   }
 

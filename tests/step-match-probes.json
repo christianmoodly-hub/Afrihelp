@@ -1,0 +1,125 @@
+{
+  "name": "Cross-article lexical step probes",
+  "cases": [
+    {
+      "id": "dlink-continue-chat",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Thank you for waiting, we can continue",
+      "expectStep": null
+    },
+    {
+      "id": "dlink-link-chat",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Please click on the link I sent",
+      "expectStep": null
+    },
+    {
+      "id": "dlink-try-again-chat",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Okay, let's try again",
+      "expectStep": null
+    },
+    {
+      "id": "dlink-connected-chat",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Are you connected?",
+      "expectStep": null
+    },
+    {
+      "id": "dlink-browser",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Open a browser and type 192.168.0.1 in the address bar.",
+      "expectStep": { "part": 1, "step": 1 }
+    },
+    {
+      "id": "dlink-pppoe",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Enter the PPPoE username and password for the account.",
+      "expectStep": { "part": 1, "step": 12 }
+    },
+    {
+      "id": "dlink-wizard-continue",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Click Continue to continue with the set-up wizard.",
+      "expectStep": { "part": 1, "step": 7 }
+    },
+    {
+      "id": "dlink-connection-type",
+      "article": "How to set up a D-Link 825 Fibre Router for a PPPoE connection",
+      "text": "Under Connection Type choose PPPoE from the menu.",
+      "expectStep": { "part": 1, "step": 11 }
+    },
+    {
+      "id": "huawei-hold-chat",
+      "article": "How to set up your Huawei WS5200 Fibre Router for a PPPoE connection",
+      "text": "Bear with me while I check the account.",
+      "expectStep": null
+    },
+    {
+      "id": "huawei-thanks-chat",
+      "article": "How to set up your Huawei WS5200 Fibre Router for a PPPoE connection",
+      "text": "Thanks for confirming that.",
+      "expectStep": null
+    },
+    {
+      "id": "huawei-browser",
+      "article": "How to set up your Huawei WS5200 Fibre Router for a PPPoE connection",
+      "text": "Open a browser and go to 192.168.3.1 to open the router page.",
+      "expectStep": { "part": 1, "step": 1 }
+    },
+    {
+      "id": "huawei-pppoe-mode",
+      "article": "How to set up your Huawei WS5200 Fibre Router for a PPPoE connection",
+      "text": "Set the internet access mode to PPPoE.",
+      "expectStep": { "part": 2, "step": 9 }
+    },
+    {
+      "id": "huawei-broadband",
+      "article": "How to set up your Huawei WS5200 Fibre Router for a PPPoE connection",
+      "text": "Enter the Afrihost broadband username and password.",
+      "expectStep": { "part": 2, "step": 10 }
+    },
+    {
+      "id": "ax3-waiting-chat",
+      "article": "How to set up your Huawei AX3 WS7100 V2 FOR PPPoE connection",
+      "text": "I am still with you, please wait a moment.",
+      "expectStep": null
+    },
+    {
+      "id": "ax3-next-chat",
+      "article": "How to set up your Huawei AX3 WS7100 V2 FOR PPPoE connection",
+      "text": "Please click Next when you are ready.",
+      "expectStep": null
+    },
+    {
+      "id": "ax3-power",
+      "article": "How to set up your Huawei AX3 WS7100 V2 FOR PPPoE connection",
+      "text": "Plug the power supply adapter into the router and into the wall.",
+      "expectStep": { "part": 1, "step": 1 }
+    },
+    {
+      "id": "ax3-pppoe",
+      "article": "How to set up your Huawei AX3 WS7100 V2 FOR PPPoE connection",
+      "text": "Select PPPoE as the internet access mode.",
+      "expectStep": { "part": 1, "step": 12 }
+    },
+    {
+      "id": "ex511-dhcp-hold-chat",
+      "article": "How to set up your TP-Link EX511 Fibre Router for a DHCP connection",
+      "text": "Please hold on a moment.",
+      "expectStep": null
+    },
+    {
+      "id": "ex511-dhcp-power",
+      "article": "How to set up your TP-Link EX511 Fibre Router for a DHCP connection",
+      "text": "Plug the power adapter into the router and into the wall.",
+      "expectStep": { "part": 1, "step": 1 }
+    },
+    {
+      "id": "ex511-dhcp-dynamic",
+      "article": "How to set up your TP-Link EX511 Fibre Router for a DHCP connection",
+      "text": "Set the internet connection type to Dynamic IP.",
+      "expectStep": { "part": 2, "step": 12 }
+    }
+  ]
+}

@@ -699,4 +699,8 @@
   root.Afrihelp.hasCrossProductTopic = hasCrossProductTopic;
   root.Afrihelp.needsGuidedSteps = needsGuidedSteps;
   root.Afrihelp.isRealStep = isRealStep;
+  root.Afrihelp.queryTokens = function (value) {
+    return tokenize(normalize(value));
+  };
+  root.Afrihelp.tokenIdf = idf;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

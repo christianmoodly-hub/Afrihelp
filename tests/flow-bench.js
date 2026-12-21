@@ -15,10 +15,20 @@ const Afrihelp = loadAfrihelp([
 const index = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'index.json'), 'utf8'));
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'fibre-activation-tplink.json'), 'utf8'));
 const doneFixture = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'step-done.json'), 'utf8'));
+const probeFixture = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'step-match-probes.json'), 'utf8'));
+Afrihelp.setStepCorpus(index.chunks);
 const title = 'How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection';
 const url = (index.chunks.find(function (chunk) { return chunk.title === title; }) || {}).url;
 const parts = Afrihelp.articleParts(index.chunks, url);
 const model = process.env.AFRIHELP_MODEL || 'llama3.2';
+const partsByArticle = {};
+
+function partsFor(articleTitle) {
+  if (partsByArticle[articleTitle]) return partsByArticle[articleTitle];
+  const articleUrl = (index.chunks.find(function (chunk) { return chunk.title === articleTitle; }) || {}).url;
+  partsByArticle[articleTitle] = Afrihelp.articleParts(index.chunks, articleUrl);
+  return partsByArticle[articleTitle];
+}
 
 function sameStep(got, want) {
   return !!(got && want && Number(got.part) === Number(want.part) && Number(got.step) === Number(want.step));
@@ -72,6 +82,55 @@ function lexicalReport() {
     'lexical accuracy ' + correct + '/' + paraphrased +
     ' (' + Math.round(accuracy * 100) + '%), wrong ' + wrong + '/' + labeled +
     ' (' + Math.round(wrongRate * 100) + '%), ' + (pass ? 'PASS' : 'FAIL')
+  );
+  return pass;
+}
+
+function probeReport() {
+  let stepGiving = 0;
+  let matched = 0;
+  let wrong = 0;
+  let chatty = 0;
+  let chattyUnknown = 0;
+  console.log('Cross-article probes');
+  probeFixture.cases.forEach(function (item) {
+    const articleParts = partsFor(item.article);
+    const got = Afrihelp.matchAgentSteps(articleParts, [{ from: 'you', text: item.text }]);
+    const want = item.expectStep;
+    let kind = 'unknown';
+    if (want) {
+      stepGiving += 1;
+      if (sameStep(got, want)) {
+        matched += 1;
+        kind = 'correct';
+      } else if (got) {
+        wrong += 1;
+        kind = 'wrong';
+      }
+    } else {
+      chatty += 1;
+      if (got) {
+        wrong += 1;
+        kind = 'wrong';
+      } else {
+        chattyUnknown += 1;
+        kind = 'unknown';
+      }
+    }
+    console.log(
+      item.id +
+      ': expected ' + formatPlace(want) +
+      ', got ' + formatPlace(got) +
+      ', ' + kind
+    );
+  });
+  const stepRate = stepGiving ? matched / stepGiving : 0;
+  const pass = wrong === 0 && stepRate >= 0.75;
+  console.log(
+    'probe step matches ' + matched + '/' + stepGiving +
+    ' (' + Math.round(stepRate * 100) + '%), wrong matches ' + wrong +
+    ', chatty unknown ' + chattyUnknown + '/' + chatty +
+    ', ' + (pass ? 'PASS' : 'FAIL')
   );
   return pass;
 }
@@ -158,10 +217,11 @@ async function main() {
   }).join(' '));
   console.log('Model: ' + model);
   const lexicalPass = lexicalReport();
+  const probePass = probeReport();
   const donePass = await doneReport();
   console.log('Checkpoints');
   const checkpointsPass = await checkpointReport();
-  if (!lexicalPass || !donePass || !checkpointsPass) process.exit(1);
+  if (!lexicalPass || !probePass || !donePass || !checkpointsPass) process.exit(1);
 }
 
 main().catch(function (error) {
