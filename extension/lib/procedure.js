@@ -288,8 +288,10 @@
   }
 
   function clientReplyUsable(message) {
-    if (!message || message.from !== 'client' || message.system || message.keepalive) return false;
-    return !!String(message.text || '').trim();
+    if (!message || message.from !== 'client' || message.system || message.keepalive || message.image) return false;
+    var text = String(message.text || '').trim();
+    if (!text || text === '[client sent an image]' || text === '[client sent a voice note]') return false;
+    return true;
   }
 
   function parseDonePayload(text) {

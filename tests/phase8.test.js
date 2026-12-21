@@ -193,6 +193,18 @@ test('a yes answer advances one step, and a copied draft beats the lexical match
   assert.equal(copied.part, 2);
   assert.equal(copied.step, 3);
   assert.equal(copied.mechanism, 'copied draft');
+  Afrihelp.callOllama = async function () { return { text: '{"done":"yes"}' }; };
+  const photo = await Afrihelp.followStepPointer({
+    parts: parts,
+    messages: [
+      { from: 'you', text: 'Please plug the power adapter into the router and then into the wall.' },
+      { from: 'client', text: '[client sent an image]' }
+    ],
+    model: 'llama3.2'
+  });
+  assert.equal(photo.part, 1);
+  assert.equal(photo.step, 1);
+  assert.equal(photo.stepKnown, true);
 });
 
 test('manual step buttons move across parts and mark the pin as manual', function () {
