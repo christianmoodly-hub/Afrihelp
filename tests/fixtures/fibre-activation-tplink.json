@@ -11,7 +11,8 @@
     },
     {
       "from": "you",
-      "text": "Hello, how can I help you today?"
+      "text": "Hello, how can I help you today?",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -19,7 +20,8 @@
     },
     {
       "from": "you",
-      "text": "Sorry the new line is not working. Please send your ID number so I can open the account."
+      "text": "Sorry the new line is not working. Please send your ID number so I can open the account.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -27,7 +29,8 @@
     },
     {
       "from": "you",
-      "text": "Thank you. I am confirming the account now."
+      "text": "Thank you. I am confirming the account now.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -35,7 +38,8 @@
     },
     {
       "from": "you",
-      "text": "The account is verified. Which router did the installer leave with you?"
+      "text": "The account is verified. Which router did the installer leave with you?",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -43,7 +47,47 @@
     },
     {
       "from": "you",
-      "text": "Thanks. Please check that the router is powered and the cable from the fibre box is in the WAN port."
+      "text": "Please plug the power adapter into the router and then into the wall.",
+      "expectStep": {
+        "part": 1,
+        "step": 1
+      }
+    },
+    {
+      "from": "client",
+      "text": "Done, the power light is on."
+    },
+    {
+      "from": "you",
+      "text": "Check that the ONT is powered and the lights are showing.",
+      "expectStep": {
+        "part": 1,
+        "step": 2
+      }
+    },
+    {
+      "from": "client",
+      "text": "The ONT lights are on."
+    },
+    {
+      "from": "you",
+      "text": "Connect your router to the ONT device using an ethernet cable.",
+      "expectStep": {
+        "part": 1,
+        "step": 3
+      }
+    },
+    {
+      "from": "client",
+      "text": "The ethernet cable is connected."
+    },
+    {
+      "from": "you",
+      "text": "Plug the cable from LAN 1 on the ONT into the WAN port on the router.",
+      "expectStep": {
+        "part": 1,
+        "step": 4
+      }
     },
     {
       "from": "client",
@@ -51,7 +95,11 @@
     },
     {
       "from": "you",
-      "text": "Good, the hardware looks connected. Next we open the router page."
+      "text": "Open a browser and enter the router address.",
+      "expectStep": {
+        "part": 2,
+        "step": 1
+      }
     },
     {
       "from": "client",
@@ -59,39 +107,92 @@
     },
     {
       "from": "you",
-      "text": "Join the wifi name printed on the router sticker, or use a network cable."
+      "text": "Type 192.168.0.1 in the browser.",
+      "expectStep": {
+        "part": 2,
+        "step": 2
+      }
     },
     {
       "from": "client",
-      "text": "I am connected to the router wifi now."
+      "text": "Done, I typed that address and the login page opened."
     },
     {
       "from": "you",
-      "text": "Open a browser and enter the router address from the sticker."
+      "text": "Create a new password for the router and confirm it.",
+      "expectStep": {
+        "part": 2,
+        "step": 3
+      }
     },
     {
       "from": "client",
-      "text": "The router login page is open and it asks for a password."
+      "text": "Done, I saved a new password for the router page."
     },
     {
       "from": "you",
-      "text": "Create a router password you can remember and confirm it."
+      "text": "Click Let’s Get Started.",
+      "expectStep": {
+        "part": 2,
+        "step": 4
+      }
     },
     {
       "from": "client",
-      "text": "I saved a new password for the router page."
+      "text": "Ok, I clicked it."
     },
     {
       "from": "you",
-      "text": "Next the router needs the fibre login. I am sending your login details by SMS."
+      "text": "Log into the router with the newly created password.",
+      "expectStep": {
+        "part": 2,
+        "step": 5
+      }
     },
     {
       "from": "client",
-      "text": "The SMS has not arrived yet."
+      "text": "I am logged in."
     },
     {
       "from": "you",
-      "text": "Please wait a moment, the SMS can take a short while."
+      "text": "Set the region to South Africa.",
+      "expectStep": {
+        "part": 2,
+        "step": 6
+      }
+    },
+    {
+      "from": "client",
+      "text": "The region is set."
+    },
+    {
+      "from": "you",
+      "text": "Choose Router Mode as the operation mode.",
+      "expectStep": {
+        "part": 2,
+        "step": 9
+      }
+    },
+    {
+      "from": "client",
+      "text": "Router Mode is selected."
+    },
+    {
+      "from": "you",
+      "text": "Set the internet connection type to PPPoE.",
+      "expectStep": {
+        "part": 2,
+        "step": 10
+      }
+    },
+    {
+      "from": "client",
+      "text": "I can see the PPPoE option."
+    },
+    {
+      "from": "you",
+      "text": "Please wait a moment, the SMS can take a short while.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -99,7 +200,11 @@
     },
     {
       "from": "you",
-      "text": "On the router page, choose the fibre login option and enter the username and password from the SMS."
+      "text": "Enter the Afrihost username and password, then click Next.",
+      "expectStep": {
+        "part": 2,
+        "step": 11
+      }
     },
     {
       "from": "client",
@@ -107,7 +212,32 @@
     },
     {
       "from": "you",
-      "text": "Please open a website and tell me if it loads."
+      "text": "Enter the 2.4GHz wifi name and password.",
+      "expectStep": {
+        "part": 2,
+        "step": 12
+      }
+    },
+    {
+      "from": "client",
+      "text": "The 2.4 wifi name is saved."
+    },
+    {
+      "from": "you",
+      "text": "Enter the 5GHz wifi name and password.",
+      "expectStep": {
+        "part": 2,
+        "step": 13
+      }
+    },
+    {
+      "from": "client",
+      "text": "Done, the 5GHz wifi name is saved."
+    },
+    {
+      "from": "you",
+      "text": "Please open a website and tell me if it loads.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -115,79 +245,8 @@
     },
     {
       "from": "you",
-      "text": "Good. We can change the router password if the first one was only temporary."
-    },
-    {
-      "from": "client",
-      "text": "Yes, I want to change the router password."
-    },
-    {
-      "from": "you",
-      "text": "Open the router password setting on the same page."
-    },
-    {
-      "from": "client",
-      "text": "The password setting is open."
-    },
-    {
-      "from": "you",
-      "text": "Enter the current router password, then the new one, and save."
-    },
-    {
-      "from": "client",
-      "text": "The router password is changed."
-    },
-    {
-      "from": "you",
-      "text": "Next we can rename the wifi if you want."
-    },
-    {
-      "from": "client",
-      "text": "How do I change the wifi name?"
-    },
-    {
-      "from": "you",
-      "text": "Open the wireless settings on the router page."
-    },
-    {
-      "from": "client",
-      "text": "I can see the wireless settings."
-    },
-    {
-      "from": "you",
-      "text": "Replace the wifi name with one you will recognise, then save."
-    },
-    {
-      "from": "client",
-      "text": "The wifi name is saved."
-    },
-    {
-      "from": "you",
-      "text": "Reconnect your phone to the new wifi name."
-    },
-    {
-      "from": "client",
-      "text": "The phone is back on the new wifi."
-    },
-    {
-      "from": "you",
-      "text": "Please also set a wifi password you can remember."
-    },
-    {
-      "from": "client",
-      "text": "The wifi password is saved."
-    },
-    {
-      "from": "you",
-      "text": "Open a website once more to confirm the line still works."
-    },
-    {
-      "from": "client",
-      "text": "The website still loads."
-    },
-    {
-      "from": "you",
-      "text": "The fibre activation and router setup are done."
+      "text": "The fibre activation and router setup are done.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -195,7 +254,8 @@
     },
     {
       "from": "you",
-      "text": "Is there anything else I can assist with?"
+      "text": "Is there anything else I can assist with?",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -203,7 +263,8 @@
     },
     {
       "from": "you",
-      "text": "Thank you for contacting Afrihost. Have a good day."
+      "text": "Thank you for contacting Afrihost. Have a good day.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -211,7 +272,8 @@
     },
     {
       "from": "you",
-      "text": "You are welcome."
+      "text": "You are welcome.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -219,7 +281,8 @@
     },
     {
       "from": "you",
-      "text": "Good to hear the wifi stayed connected."
+      "text": "Good to hear the wifi stayed connected.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -227,7 +290,8 @@
     },
     {
       "from": "you",
-      "text": "Glad both devices are online."
+      "text": "Glad both devices are online.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -235,7 +299,8 @@
     },
     {
       "from": "you",
-      "text": "Thank you. Have a good evening."
+      "text": "Thank you. Have a good evening.",
+      "expectStep": null
     },
     {
       "from": "client",
@@ -243,13 +308,23 @@
     },
     {
       "from": "you",
-      "text": "Goodbye."
+      "text": "Goodbye.",
+      "expectStep": null
+    },
+    {
+      "from": "client",
+      "text": "The connection is still up this morning."
+    },
+    {
+      "from": "you",
+      "text": "Good to hear it stayed connected overnight.",
+      "expectStep": null
     }
   ],
   "checkpoints": [
     {
       "id": "verification",
-      "through": 6,
+      "through": 7,
       "expectTop": [
         "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
         "How to activate your Fibre after installation",
@@ -257,10 +332,7 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "place": {
-        "part": 1,
-        "steps": [1, 4]
-      }
+      "place": null
     },
     {
       "id": "hardware",
@@ -272,14 +344,26 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "place": [
-        { "part": 1, "steps": [2, 4] },
-        { "part": 2, "steps": [1, 2] }
-      ]
+      "place": null
+    },
+    {
+      "id": "power",
+      "through": 11,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
+        "How to activate your Fibre after installation",
+        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
+        "How to activate your Vumatel Fibre connection",
+        "How to activate your Fibre line (Other providers)"
+      ],
+      "place": {
+        "part": 1,
+        "step": 2
+      }
     },
     {
       "id": "router-login",
-      "through": 17,
+      "through": 21,
       "expectTop": [
         "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
         "How to activate your Fibre after installation",
@@ -289,12 +373,12 @@
       ],
       "place": {
         "part": 2,
-        "steps": [1, 5]
+        "step": 3
       }
     },
     {
       "id": "pppoe-login",
-      "through": 23,
+      "through": 37,
       "expectTop": [
         "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
         "How to activate your Fibre after installation",
@@ -304,27 +388,12 @@
       ],
       "place": {
         "part": 2,
-        "steps": [10, 11]
-      }
-    },
-    {
-      "id": "router-password",
-      "through": 29,
-      "expectTop": [
-        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
-        "How to activate your Fibre after installation",
-        "How to activate your Openserve, TT Connect, Unifybr Fibre and Vodacom Fibre connection",
-        "How to activate your Vumatel Fibre connection",
-        "How to activate your Fibre line (Other providers)"
-      ],
-      "place": {
-        "part": 2,
-        "steps": [3, 5]
+        "step": 12
       }
     },
     {
       "id": "wifi-name",
-      "through": 35,
+      "through": 33,
       "expectTop": [
         "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection",
         "How to activate your Fibre after installation",
@@ -334,7 +403,19 @@
       ],
       "place": {
         "part": 2,
-        "steps": [12, 13]
+        "step": 11
+      }
+    },
+    {
+      "id": "wifi-saved",
+      "through": 41,
+      "pointerOnly": true,
+      "expectTop": [
+        "How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection"
+      ],
+      "place": {
+        "part": 2,
+        "step": 14
       }
     }
   ],

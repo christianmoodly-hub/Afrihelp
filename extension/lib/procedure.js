@@ -1,17 +1,18 @@
 (function (root) {
   root.Afrihelp = root.Afrihelp || {};
 
-  var STEP_PREDICT = 24;
-  var STEP_SCHEMA = {
+  var DONE_PREDICT = 16;
+  var DONE_SCHEMA = {
     type: 'object',
     properties: {
-      part: { type: 'integer' },
-      step: { type: 'integer' }
+      done: { type: 'string', enum: ['yes', 'no', 'unclear'] }
     },
-    required: ['part', 'step']
+    required: ['done']
   };
   var NEW_TOPIC_MARGIN = 8;
-  var MAX_FORWARD = 3;
+  // Set from the TP-Link step bench. A match must clear the score and beat the runner-up.
+  var STEP_MATCH_THRESHOLD = 4;
+  var STEP_MATCH_MARGIN = 1.2;
 
   function clip(value, max) {
     var text = String(value || '').replace(/\s+/g, ' ').trim();
@@ -202,6 +203,140 @@
     return !!(a && b && Number(a.part) === Number(b.part) && Number(a.step) === Number(b.step));
   }
 
+  function stepDocuments(parts) {
+    var docs = [];
+    (parts || []).forEach(function (part, partIndex) {
+      (part.steps || []).forEach(function (step, stepIndex) {
+        docs.push({
+          title: '',
+          url: 'step:' + (partIndex + 1) + '.' + (stepIndex + 1),
+          text: String(step || '').split(/(?<=\.)\s+/)[0],
+          part: partIndex + 1,
+          step: stepIndex + 1
+        });
+      });
+    });
+    return docs;
+  }
+
+  function foldBandTokens(value) {
+    return String(value || '')
+      .replace(/2\s*[.,]\s*4\s*ghz/gi, ' band24 ')
+      .replace(/5\s*ghz/gi, ' band5 ');
+  }
+
+  function scoreStepQuery(parts, query) {
+    var docs = stepDocuments(parts).map(function (doc) {
+      return {
+        title: doc.title,
+        url: doc.url,
+        text: foldBandTokens(doc.text),
+        part: doc.part,
+        step: doc.step
+      };
+    });
+    if (!docs.length || !String(query || '').trim() || !root.Afrihelp.retrieve) return [];
+    var hits = root.Afrihelp.retrieve(docs, foldBandTokens(query), { limit: docs.length });
+    return (hits || []).map(function (hit) {
+      var found = docs.filter(function (doc) { return doc.url === hit.url; })[0];
+      return {
+        part: found ? found.part : 0,
+        step: found ? found.step : 0,
+        score: Number(hit.score) || 0
+      };
+    }).filter(function (hit) { return hit.part && hit.step; });
+  }
+
+  function acceptStepMatch(hits) {
+    if (!hits || !hits.length) return null;
+    var best = hits[0];
+    var second = hits[1] ? hits[1].score : 0;
+    if (best.score < STEP_MATCH_THRESHOLD) return null;
+    if (best.score - second < STEP_MATCH_MARGIN) return null;
+    return { part: best.part, step: best.step, score: best.score, second: second };
+  }
+
+  function agentMessages(messages) {
+    var list = [];
+    (messages || []).forEach(function (message) {
+      if (!message || message.system || message.keepalive || !message.text) return;
+      if (message.from === 'you' || message.from === 'agent') list.push(message);
+    });
+    return list;
+  }
+
+  function matchAgentSteps(parts, messages) {
+    var agents = agentMessages(messages);
+    if (!agents.length) return null;
+    var latest = agents[agents.length - 1].text;
+    var pair = agents.length > 1
+      ? agents[agents.length - 2].text + '\n' + latest
+      : latest;
+    var latestHits = scoreStepQuery(parts, latest);
+    var one = acceptStepMatch(latestHits);
+    if (one || agents.length < 2) return one;
+    var two = acceptStepMatch(scoreStepQuery(parts, pair));
+    if (two && latestHits[0] && latestHits[0].part === two.part && latestHits[0].step === two.step) return two;
+    return null;
+  }
+
+  function clipPlain(value, max) {
+    var text = String(value || '').replace(/\s+/g, ' ').trim();
+    if (root.Afrihelp.redact) text = root.Afrihelp.redact(text);
+    if (text.length > max) text = text.slice(0, max);
+    return text;
+  }
+
+  function clientReplyUsable(message) {
+    if (!message || message.from !== 'client' || message.system || message.keepalive || message.image) return false;
+    var text = String(message.text || '').trim();
+    if (!text || text === '[client sent an image]' || text === '[client sent a voice note]') return false;
+    return true;
+  }
+
+  function parseDonePayload(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return 'unclear';
+    var value = null;
+    try { value = JSON.parse(raw); } catch (error) {
+      var match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        try { value = JSON.parse(match[0]); } catch (inner) { value = null; }
+      }
+    }
+    var done = value && value.done ? String(value.done).toLowerCase() : '';
+    if (done === 'yes' || done === 'no' || done === 'unclear') return done;
+    return 'unclear';
+  }
+
+  async function askStepDone(input) {
+    input = input || {};
+    var step = clipPlain(input.stepText, 120);
+    var reply = clipPlain(input.reply, 150);
+    if (!step || !reply || !root.Afrihelp.callOllama) return { done: 'unclear', ok: false };
+    var format = DONE_SCHEMA;
+    if (root.Afrihelp.structuredFormat) format = await root.Afrihelp.structuredFormat(DONE_SCHEMA);
+    var user = 'The agent asked the client to do: ' + step + '. The client replied: ' + reply + '. Has the client finished this step?';
+    try {
+      var result = await root.Afrihelp.callOllama({
+        model: input.model,
+        num_ctx: input.num_ctx,
+        temperature: 0,
+        num_predict: DONE_PREDICT,
+        keep_alive: input.keep_alive,
+        num_thread: input.num_thread,
+        format: format,
+        stream: false,
+        allowEmpty: true,
+        signal: input.signal
+      }, 'Answer whether the client finished the one step. Reply with JSON only: {"done":"yes"} or {"done":"no"} or {"done":"unclear"}.', user);
+      return { done: parseDonePayload(result && result.text), ok: true, raw: result && result.text, timings: result && result.timings };
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      return { done: 'unclear', ok: false, error: error && error.message };
+    }
+  }
+
   function acceptTrackedPlace(raw, parts, previous) {
     var fallback = validPlace(parts, previous) ? { part: previous.part, step: previous.step } : firstPlace();
     var value = raw;
@@ -214,66 +349,6 @@
     return place;
   }
 
-  function smoothPlace(parts, previous, proposed, pendingBack) {
-    var from = validPlace(parts, previous) ? previous : firstPlace();
-    if (!validPlace(parts, proposed)) {
-      return { place: from, pendingBack: null, accepted: false };
-    }
-    var prevOrd = ordinalOf(parts, from);
-    var nextOrd = ordinalOf(parts, proposed);
-    if (nextOrd > prevOrd + MAX_FORWARD) {
-      return { place: placeAt(parts, prevOrd + MAX_FORWARD), pendingBack: null, accepted: true };
-    }
-    if (nextOrd < prevOrd) {
-      if (samePlace(pendingBack, proposed)) {
-        return { place: proposed, pendingBack: null, accepted: true };
-      }
-      return { place: from, pendingBack: { part: proposed.part, step: proposed.step }, accepted: false };
-    }
-    return { place: proposed, pendingBack: null, accepted: true };
-  }
-
-  function parseStepPayload(text) {
-    var raw = String(text || '').trim();
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch (error) {
-      var match = raw.match(/\{[\s\S]*\}/);
-      if (!match) return null;
-      try { return JSON.parse(match[0]); } catch (inner) { return null; }
-    }
-  }
-
-  function recentStepMessages(messages) {
-    var lines = [];
-    (messages || []).forEach(function (message) {
-      if (!message || message.system || message.keepalive || !message.text) return;
-      var who = 'Client';
-      if (message.from === 'you' || message.from === 'agent') who = 'Agent';
-      else if (message.from === 'bot') who = 'Afrihost AI';
-      lines.push(who + ': ' + clip(message.text, 150));
-    });
-    return lines.slice(-6);
-  }
-
-  function stepPrompt(parts, messages) {
-    var lines = [];
-    (parts || []).forEach(function (part, partIndex) {
-      (part.steps || []).forEach(function (step, stepIndex) {
-        lines.push('Part ' + (partIndex + 1) + ', step ' + (stepIndex + 1) + ': ' + clip(step, 80));
-      });
-    });
-    return [
-      'Which of these steps is the client on now, or about to do?',
-      'Steps:',
-      lines.join('\n') || '(none)',
-      'Last messages:',
-      recentStepMessages(messages).join('\n') || '(none)',
-      'Reply with JSON only: {"part": <integer>, "step": <integer>}'
-    ].join('\n');
-  }
-
   function clientMessageCount(messages) {
     var count = 0;
     (messages || []).forEach(function (message) {
@@ -282,57 +357,103 @@
     return count;
   }
 
-  async function trackProcedureStep(input) {
+  function agentMessageCount(messages) {
+    return agentMessages(messages).length;
+  }
+
+  function lastUsefulMessage(messages) {
+    var list = messages || [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var message = list[i];
+      if (!message || message.system || message.keepalive) continue;
+      if (message.from === 'client' || message.from === 'you' || message.from === 'agent') return message;
+    }
+    return null;
+  }
+
+  function pointerResult(parts, place, known, mechanism, given, extra) {
+    var safe = validPlace(parts, place) ? { part: place.part, step: place.step } : firstPlace();
+    var result = {
+      part: safe.part,
+      step: safe.step,
+      stepKnown: !!known && validPlace(parts, safe),
+      mechanism: known ? mechanism : 'unknown',
+      given: given && validPlace(parts, given) ? { part: given.part, step: given.step } : null,
+      done: extra && extra.done ? extra.done : null
+    };
+    return result;
+  }
+
+  async function followStepPointer(input) {
     input = input || {};
     var parts = input.parts || [];
-    var previous = validPlace(parts, input.previous) ? input.previous : firstPlace();
-    if (flattenProcedure(parts).length < 3 || !root.Afrihelp.callOllama) {
-      return { part: previous.part, step: previous.step, ok: false, raw: '', pendingBack: input.pendingBack || null };
+    var messages = input.messages || [];
+    var prior = input.prior || {};
+    var clientCount = clientMessageCount(messages);
+    var agentCount = agentMessageCount(messages);
+    var previous = validPlace(parts, prior) ? { part: prior.part, step: prior.step } : firstPlace();
+
+    if (prior.manual && Number(prior.manualClientCount) === clientCount && validPlace(parts, prior)) {
+      return pointerResult(parts, prior, true, 'manual', { part: prior.part, step: prior.step });
     }
-    var format = STEP_SCHEMA;
-    if (root.Afrihelp.structuredFormat) format = await root.Afrihelp.structuredFormat(STEP_SCHEMA);
-    try {
-      var result = await root.Afrihelp.callOllama({
+
+    var place = previous;
+    var known = false;
+    var mechanism = 'unknown';
+    var given = prior.given && validPlace(parts, prior.given) ? { part: prior.given.part, step: prior.given.step } : null;
+
+    if (prior.copiedStep && Number(prior.copiedAgentCount) === agentCount && validPlace(parts, prior.copiedStep)) {
+      place = { part: prior.copiedStep.part, step: prior.copiedStep.step };
+      known = true;
+      mechanism = 'copied draft';
+      given = { part: place.part, step: place.step };
+    } else {
+      var matched = matchAgentSteps(parts, messages);
+      if (matched) {
+        place = { part: matched.part, step: matched.step };
+        known = true;
+        mechanism = 'lexical match';
+        given = { part: place.part, step: place.step };
+      } else if (prior.stepKnown && prior.mechanism === 'yes/no advance' && Number(prior.judgedClientCount) === clientCount) {
+        place = previous;
+        known = true;
+        mechanism = 'yes/no advance';
+        given = null;
+      } else {
+        place = previous;
+        known = false;
+        mechanism = 'unknown';
+      }
+    }
+
+    var latest = lastUsefulMessage(messages);
+    var alreadyJudged = Number(prior.judgedClientCount) === clientCount && clientCount > 0;
+    if (latest && latest.from === 'client' && given && !alreadyJudged && !input.skipDone) {
+      if (!clientReplyUsable(latest)) {
+        return pointerResult(parts, place, known, mechanism, given);
+      }
+      var asked = await askStepDone({
+        stepText: stepText(parts, given),
+        reply: latest.text,
         model: input.model,
         num_ctx: input.num_ctx,
-        temperature: 0,
-        num_predict: STEP_PREDICT,
         keep_alive: input.keep_alive,
         num_thread: input.num_thread,
-        format: format,
-        stream: false,
-        allowEmpty: true,
         signal: input.signal
-      }, 'You track which setup step a client is on. Reply with JSON only.', stepPrompt(parts, input.messages));
-      var parsed = parseStepPayload(result && result.text);
-      var proposed = acceptTrackedPlace(parsed, parts, null);
-      var valid = validPlace(parts, proposed) && parsed && Number(parsed.part) === proposed.part && Number(parsed.step) === proposed.step;
-      if (!valid) {
-        return {
-          part: previous.part,
-          step: previous.step,
-          ok: false,
-          raw: result && result.text,
-          pendingBack: input.pendingBack || null,
-          timings: result && result.timings
-        };
+      });
+      if (asked.done === 'yes') {
+        var advanced = shiftPlace(parts, given, 1);
+        var moved = !samePlace(advanced, given);
+        return pointerResult(parts, moved ? advanced : given, true, moved ? 'yes/no advance' : mechanism, null, { done: 'yes' });
       }
-      var smoothed = input.manual
-        ? { place: previous, pendingBack: null, accepted: true }
-        : smoothPlace(parts, previous, proposed, input.pendingBack);
-      return {
-        part: smoothed.place.part,
-        step: smoothed.place.step,
-        ok: true,
-        raw: result && result.text,
-        proposed: proposed,
-        pendingBack: smoothed.pendingBack,
-        timings: result && result.timings
-      };
-    } catch (error) {
-      if (error && error.name === 'AbortError') throw error;
-      return { part: previous.part, step: previous.step, ok: false, raw: '', pendingBack: input.pendingBack || null, error: error && error.message };
+      return pointerResult(parts, given, true, mechanism === 'unknown' ? (prior.mechanism || 'lexical match') : mechanism, given, { done: asked.done });
     }
+
+    if (alreadyJudged && prior.stepKnown && latest && latest.from === 'client') {
+      return pointerResult(parts, previous, true, prior.mechanism || mechanism, prior.given || null, { done: prior.done || null });
+    }
+
+    return pointerResult(parts, place, known, mechanism, given);
   }
 
   function pinnedSource(pin) {
@@ -431,8 +552,22 @@
       moved.step = place.step;
       moved.partTotal = stepCount(state && state.parts, place.part);
       moved.manual = true;
-      moved.pendingBack = null;
+      moved.stepKnown = true;
+      moved.mechanism = 'manual';
+      moved.given = { part: place.part, step: place.step };
+      moved.copiedStep = null;
       return moved;
+    }
+    if (action.type === 'copy') {
+      var copied = {};
+      Object.keys(state || {}).forEach(function (key) { copied[key] = state[key]; });
+      if (!state || !state.stepKnown || !validPlace(state.parts, state)) return copied;
+      copied.copiedStep = { part: state.part, step: state.step };
+      copied.copiedAgentCount = Number(action.agentCount) || 0;
+      copied.given = { part: state.part, step: state.step };
+      copied.mechanism = 'copied draft';
+      copied.stepKnown = true;
+      return copied;
     }
     return state || null;
   }
@@ -446,13 +581,18 @@
   root.Afrihelp.articleText = articleText;
   root.Afrihelp.shouldPin = shouldPin;
   root.Afrihelp.acceptTrackedPlace = acceptTrackedPlace;
-  root.Afrihelp.smoothPlace = smoothPlace;
   root.Afrihelp.shiftPlace = shiftPlace;
-  root.Afrihelp.trackProcedureStep = trackProcedureStep;
+  root.Afrihelp.matchAgentSteps = matchAgentSteps;
+  root.Afrihelp.scoreStepQuery = scoreStepQuery;
+  root.Afrihelp.askStepDone = askStepDone;
+  root.Afrihelp.followStepPointer = followStepPointer;
   root.Afrihelp.pinnedSource = pinnedSource;
   root.Afrihelp.looksLikeNewTopic = looksLikeNewTopic;
   root.Afrihelp.procedureComplete = procedureComplete;
   root.Afrihelp.otherProcedureCandidates = otherCandidates;
   root.Afrihelp.clientMessageCount = clientMessageCount;
-  root.Afrihelp.STEP_SCHEMA = STEP_SCHEMA;
+  root.Afrihelp.agentMessageCount = agentMessageCount;
+  root.Afrihelp.STEP_MATCH_THRESHOLD = STEP_MATCH_THRESHOLD;
+  root.Afrihelp.STEP_MATCH_MARGIN = STEP_MATCH_MARGIN;
+  root.Afrihelp.DONE_SCHEMA = DONE_SCHEMA;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

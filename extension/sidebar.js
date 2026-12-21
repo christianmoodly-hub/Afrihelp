@@ -505,8 +505,11 @@
   function procedureHtml() {
     var pin = ui.procedure;
     if (!pin || !pin.pinned) return '';
+    var placeText = pin.stepKnown
+      ? ('part ' + esc(String(pin.part || 1)) + ', step ' + esc(String(pin.step || 1)) + ' of ' + esc(String(pin.partTotal || pin.total || 0)))
+      : 'step unknown';
     var html = '<p class="muted" id="procedurePin">Following: ' + esc(pin.title || '') +
-      ' · part ' + esc(String(pin.part || 1)) + ', step ' + esc(String(pin.step || 1)) + ' of ' + esc(String(pin.partTotal || pin.total || 0)) +
+      ' · ' + placeText +
       ' · <button type="button" class="btn small" data-act="procedure-prev" aria-label="Previous step">◀</button>' +
       '<button type="button" class="btn small" data-act="procedure-next" aria-label="Next step">▶</button>' +
       ' · <button type="button" class="btn small" data-act="procedure-change">Change</button>' +
@@ -2224,6 +2227,18 @@
       var draft = ui.drafts[+el.getAttribute('data-i')];
       if (draft) {
         copy(draft.text);
+        var copyId = activeChatId();
+        var copyPin = copyId && procedurePins[copyId];
+        if (copyPin && copyPin.pinned && copyPin.stepKnown && Afrihelp.applyProcedureAction) {
+          var copiedPin = Afrihelp.applyProcedureAction(copyPin, {
+            type: 'copy',
+            agentCount: Afrihelp.agentMessageCount
+              ? Afrihelp.agentMessageCount((ui.transcript && ui.transcript.messages) || [])
+              : 0
+          });
+          procedurePins[copyId] = copiedPin;
+          ui.procedure = copiedPin;
+        }
         if (clearInstruction(chat)) {
           save();
           render();
