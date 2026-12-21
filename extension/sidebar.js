@@ -1,8 +1,8 @@
 (function () {
   'use strict';
   var SCORECARD_KEEP_ALIVE = '2m';
-  var DEFAULT_SETTINGS = { model: 'llama3.2', scorecardModel: '', scorecardPolarity: 'double', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
-  var settings = { model: DEFAULT_SETTINGS.model, scorecardModel: '', scorecardPolarity: 'double', num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var DEFAULT_SETTINGS = { model: 'llama3.2', scorecardModel: '', scorecardPolarity: 'double', theme: '', num_ctx: 4096, temperature: 0.3, keep_alive: '30m', num_predict: 140, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
+  var settings = { model: DEFAULT_SETTINGS.model, scorecardModel: '', scorecardPolarity: 'double', theme: '', num_ctx: DEFAULT_SETTINGS.num_ctx, temperature: DEFAULT_SETTINGS.temperature, keep_alive: DEFAULT_SETTINGS.keep_alive, num_predict: DEFAULT_SETTINGS.num_predict, num_thread: '', includeMojoNotes: true, simpleView: true, moreToolsOpen: false };
   var sessionSalt = '';
   var mojoLinks = {};
   var mojoSnapshot = {};
@@ -208,6 +208,7 @@
     var model = String(raw.model || '').trim() || DEFAULT_SETTINGS.model;
     var scorecardModel = String(raw.scorecardModel || '').trim();
     var scorecardPolarity = raw.scorecardPolarity === 'single' ? 'single' : 'double';
+    var theme = raw.theme === 'dark' || raw.theme === 'light' ? raw.theme : '';
     var numCtx = parseInt(raw.num_ctx, 10);
     if (!isFinite(numCtx)) numCtx = DEFAULT_SETTINGS.num_ctx;
     if (numCtx < 512) numCtx = 512;
@@ -230,6 +231,7 @@
       model: model,
       scorecardModel: scorecardModel,
       scorecardPolarity: scorecardPolarity,
+      theme: theme,
       num_ctx: numCtx,
       temperature: temperature,
       keep_alive: keepAlive,
@@ -256,6 +258,7 @@
       model: modelField ? modelField.value : settings.model,
       scorecardModel: scorecardField ? scorecardField.value : settings.scorecardModel,
       scorecardPolarity: polarityField ? polarityField.value : settings.scorecardPolarity,
+      theme: settings.theme,
       num_ctx: ctxField ? ctxField.value : settings.num_ctx,
       temperature: tempField ? tempField.value : settings.temperature,
       keep_alive: keepField ? keepField.value : settings.keep_alive,
@@ -386,6 +389,24 @@
     if (entry.probe && entry.probe.length) lines.push(entry.probe[0]);
     if (chat.stage === 'troubleshooting' && entry.fix) lines.push(entry.fix);
     return lines.join('\n\n');
+  }
+
+  function systemTheme() {
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    } catch (error) {}
+    return 'light';
+  }
+
+  function activeTheme() {
+    return settings.theme === 'dark' || settings.theme === 'light' ? settings.theme : systemTheme();
+  }
+
+  function applyTheme() {
+    var theme = activeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    var button = document.getElementById('themeToggle');
+    if (button) button.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
   }
 
   function renderNav() {
@@ -1921,6 +1942,11 @@
       save();
       render();
     }
+    else if (action === 'theme') {
+      settings.theme = activeTheme() === 'dark' ? 'light' : 'dark';
+      persistSettings();
+      applyTheme();
+    }
     else if (action === 'check-scorecard') {
       runAssess();
     }
@@ -2112,6 +2138,7 @@
       }
       settings = nextSettings;
       persistSettings();
+      applyTheme();
       toast('Settings saved');
       renderData();
     } else if (action === 'checkollama') {
@@ -2264,6 +2291,7 @@
     var rawSettings = stored.afrihelpSettings || {};
     if (!rawSettings.model && stored.ollamaModel) rawSettings.model = stored.ollamaModel;
     settings = normaliseSettings(rawSettings);
+    applyTheme();
     if (stored.chatHelper && stored.chatHelper.chats && stored.chatHelper.macros && stored.chatHelper.qa) {
       S = stored.chatHelper;
       delete S.playbook;

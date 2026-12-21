@@ -7,14 +7,18 @@
   "action": {
     "default_title": "Chat Helper",
     "default_icon": {
-      "48": "icons/icon.png"
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "side_panel": {
     "default_path": "sidebar.html"
   },
   "icons": {
-    "48": "icons/icon.png"
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "permissions": ["sidePanel", "storage", "tabs"],
   "host_permissions": [
