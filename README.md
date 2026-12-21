@@ -31,6 +31,8 @@ If `Ctrl+Shift+H` does nothing, open `chrome://extensions/shortcuts` (Edge: `edg
 
 On the Data tab: drafting model name, an optional scorecard model (blank means the drafting model), scorecard questions (ask each item twice by default, or once), context size (`num_ctx`, default 4096), temperature (default 0.3), and how long Ollama keeps the drafting model loaded (`keep_alive`, default `30m`). These are stored in `chrome.storage.local`. Cloud models are refused. The scorecard keeps its model loaded for 2 minutes, and unloads it straight away when it is not the drafting model.
 
+The header has the extension logo and a **Dark theme** / **Light theme** button. The choice is saved with the other settings.
+
 ## What stays on this PC
 
 Chat text is sent only to Ollama at `127.0.0.1:11434`. Help Centre and Afrihost website lookups go to `*.afrihost.com`. Nothing else is called.
