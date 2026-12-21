@@ -17,6 +17,7 @@ const Afrihelp = loadAfrihelp([
 
 const index = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'knowledge', 'index.json'), 'utf8'));
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'fibre-activation-tplink.json'), 'utf8'));
+Afrihelp.setStepCorpus(index.chunks);
 const routers = Afrihelp.indexRouters(index.chunks);
 const setupTitle = 'How to set up your TP-LINK EX511 Fibre Router for a PPPOE connection';
 const huaweiWifi = 'How to change your Huawei Fibre routers WiFi name and password';
@@ -129,6 +130,23 @@ test('a step place is kept only when it belongs to the parsed lists', function (
   samePlace(Afrihelp.acceptTrackedPlace({ part: 3, step: 1 }, parts, { part: 1, step: 3 }), 1, 3);
   samePlace(Afrihelp.acceptTrackedPlace({ part: 1, step: 2.5 }, parts, { part: 1, step: 3 }), 1, 3);
   samePlace(Afrihelp.acceptTrackedPlace('nope', parts, { part: 1, step: 3 }), 1, 3);
+});
+
+test('a one-word generic match stays unknown, and corpus-wide words need two content hits', function () {
+  const dlink = 'How to set up a D-Link 825 Fibre Router for a PPPoE connection';
+  const url = (index.chunks.find(function (chunk) { return chunk.title === dlink; }) || {}).url;
+  const parts = Afrihelp.articleParts(index.chunks, url);
+  assert.equal(Afrihelp.matchAgentSteps(parts, [
+    { from: 'you', text: 'Thank you for waiting, we can continue' }
+  ]), null);
+  const hits = Afrihelp.scoreStepQuery(parts, 'Thank you for waiting, we can continue');
+  assert.ok(hits[0]);
+  assert.ok(hits[0].contentMatches < Afrihelp.STEP_MIN_CONTENT);
+  const matched = Afrihelp.matchAgentSteps(parts, [
+    { from: 'you', text: 'Enter the PPPoE username and password for the account.' }
+  ]);
+  assert.equal(matched.part, 1);
+  assert.equal(matched.step, 12);
 });
 
 test('the agent message sets the step, and a client message does not move it by itself', async function () {
