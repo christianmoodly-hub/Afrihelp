@@ -257,10 +257,10 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        6,
-        9
-      ]
+      "place": {
+        "part": 1,
+        "steps": [1, 4]
+      }
     },
     {
       "id": "hardware",
@@ -272,9 +272,9 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        6,
-        9
+      "place": [
+        { "part": 1, "steps": [2, 4] },
+        { "part": 2, "steps": [1, 2] }
       ]
     },
     {
@@ -287,10 +287,10 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        10,
-        12
-      ]
+      "place": {
+        "part": 2,
+        "steps": [1, 5]
+      }
     },
     {
       "id": "pppoe-login",
@@ -302,10 +302,10 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        19,
-        20
-      ]
+      "place": {
+        "part": 2,
+        "steps": [10, 11]
+      }
     },
     {
       "id": "router-password",
@@ -317,10 +317,10 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        12,
-        14
-      ]
+      "place": {
+        "part": 2,
+        "steps": [3, 5]
+      }
     },
     {
       "id": "wifi-name",
@@ -332,10 +332,10 @@
         "How to activate your Vumatel Fibre connection",
         "How to activate your Fibre line (Other providers)"
       ],
-      "step": [
-        21,
-        22
-      ]
+      "place": {
+        "part": 2,
+        "steps": [12, 13]
+      }
     }
   ],
   "forbidTop": "How to change your Huawei Fibre routers WiFi name and password"

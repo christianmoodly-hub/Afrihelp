@@ -97,33 +97,104 @@ test('numbered steps are parsed in code, and a short article is not pinned', fun
   assert.ok(Afrihelp.articleSteps(index.chunks, url).length >= 3);
 });
 
+test('the TP-Link PPPoE article keeps procedure lists and drops package contents', function () {
+  const url = (index.chunks.find(function (chunk) { return chunk.title === setupTitle; }) || {}).url;
+  const text = Afrihelp.articleText(index.chunks, url);
+  const parts = Afrihelp.parseProcedureLists(text);
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].steps.length, 4);
+  assert.equal(parts[1].steps.length, 20);
+  assert.equal(parts.some(function (part) {
+    return part.steps.some(function (step) { return /^\d+\s*x\s/i.test(step); });
+  }), false);
+  assert.match(parts[0].steps[0], /power supply/i);
+  assert.match(parts[1].steps[0], /internet browser/i);
+  assert.match(parts[1].steps[19], /complete/i);
+  assert.ok(parts[0].label.length <= 40);
+  assert.ok(parts[1].label.length <= 40);
+});
+
 test('step tracker keeps the previous step when the model is out of range', async function () {
-  assert.equal(Afrihelp.acceptTrackedStep({ current_step: 4 }, 2, 9), 4);
-  assert.equal(Afrihelp.acceptTrackedStep({ current_step: 0 }, 3, 9), 3);
-  assert.equal(Afrihelp.acceptTrackedStep({ current_step: 12 }, 3, 9), 3);
-  assert.equal(Afrihelp.acceptTrackedStep({ current_step: 2.5 }, 3, 9), 3);
-  assert.equal(Afrihelp.acceptTrackedStep('nope', 3, 9), 3);
+  const parts = [
+    { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
+    { label: 'Set up', steps: ['five', 'six', 'seven', 'eight', 'nine'] }
+  ];
+  function samePlace(got, part, step) {
+    assert.equal(got.part, part);
+    assert.equal(got.step, step);
+  }
+  samePlace(Afrihelp.acceptTrackedPlace({ part: 1, step: 4 }, parts, { part: 1, step: 2 }), 1, 4);
+  samePlace(Afrihelp.acceptTrackedPlace({ part: 1, step: 0 }, parts, { part: 1, step: 3 }), 1, 3);
+  samePlace(Afrihelp.acceptTrackedPlace({ part: 3, step: 1 }, parts, { part: 1, step: 3 }), 1, 3);
+  samePlace(Afrihelp.acceptTrackedPlace({ part: 1, step: 2.5 }, parts, { part: 1, step: 3 }), 1, 3);
+  samePlace(Afrihelp.acceptTrackedPlace('nope', parts, { part: 1, step: 3 }), 1, 3);
   Afrihelp.callOllama = async function () {
-    return { text: '{"current_step": 5}' };
+    return { text: '{"part": 2, "step": 1}' };
   };
   Afrihelp.structuredFormat = async function (schema) { return schema; };
   const tracked = await Afrihelp.trackProcedureStep({
-    steps: ['one', 'two', 'three', 'four', 'five', 'six'],
-    previous: 2,
+    parts: parts,
+    previous: { part: 1, step: 3 },
     messages: [{ from: 'client', text: 'The login page is open.' }],
     model: 'llama3.2'
   });
-  assert.equal(tracked.step, 5);
+  assert.equal(tracked.part, 2);
+  assert.equal(tracked.step, 1);
   Afrihelp.callOllama = async function () {
-    return { text: '{"current_step": 99}' };
+    return { text: '{"part": 9, "step": 9}' };
   };
   const bad = await Afrihelp.trackProcedureStep({
-    steps: ['one', 'two', 'three', 'four'],
-    previous: 2,
+    parts: parts,
+    previous: { part: 1, step: 2 },
     messages: [{ from: 'client', text: 'Still on the same page.' }],
     model: 'llama3.2'
   });
+  assert.equal(bad.part, 1);
   assert.equal(bad.step, 2);
+});
+
+test('step smoothing limits jumps and needs two matching backward answers', function () {
+  const parts = [
+    { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
+    { label: 'Set up', steps: ['five', 'six', 'seven', 'eight', 'nine'] }
+  ];
+  const forward = Afrihelp.smoothPlace(parts, { part: 1, step: 1 }, { part: 2, step: 3 }, null);
+  assert.equal(forward.place.part, 1);
+  assert.equal(forward.place.step, 4);
+  const firstBack = Afrihelp.smoothPlace(parts, { part: 2, step: 2 }, { part: 1, step: 4 }, null);
+  assert.equal(firstBack.place.part, 2);
+  assert.equal(firstBack.place.step, 2);
+  assert.equal(firstBack.pendingBack.part, 1);
+  assert.equal(firstBack.pendingBack.step, 4);
+  const secondBack = Afrihelp.smoothPlace(parts, firstBack.place, { part: 1, step: 4 }, firstBack.pendingBack);
+  assert.equal(secondBack.place.part, 1);
+  assert.equal(secondBack.place.step, 4);
+  const otherBack = Afrihelp.smoothPlace(parts, { part: 2, step: 2 }, { part: 1, step: 3 }, firstBack.pendingBack);
+  assert.equal(otherBack.place.part, 2);
+  assert.equal(otherBack.place.step, 2);
+  assert.equal(otherBack.pendingBack.part, 1);
+  assert.equal(otherBack.pendingBack.step, 3);
+});
+
+test('manual step buttons move across parts and mark the pin as manual', function () {
+  const pin = {
+    pinned: true,
+    part: 1,
+    step: 4,
+    parts: [
+      { label: 'Connect', steps: ['one', 'two', 'three', 'four'] },
+      { label: 'Set up', steps: ['five', 'six', 'seven'] }
+    ]
+  };
+  const next = Afrihelp.applyProcedureAction(pin, { type: 'move', delta: 1 });
+  assert.equal(next.part, 2);
+  assert.equal(next.step, 1);
+  assert.equal(next.partTotal, 3);
+  assert.equal(next.manual, true);
+  const back = Afrihelp.applyProcedureAction(next, { type: 'move', delta: -1 });
+  assert.equal(back.part, 1);
+  assert.equal(back.step, 4);
+  assert.equal(back.manual, true);
 });
 
 test('pin, Change, unpin, and a new-topic prompt stay under user control', function () {
@@ -161,8 +232,12 @@ test('a pinned draft prompt uses the current step and the next step only', funct
     title: setupTitle,
     url: 'https://help.example.test/setup',
     score: 40,
+    part: 1,
     step: 2,
-    steps: ['Plug the router in.', 'Open the router page.', 'Enter the fibre login.', 'Save the settings.']
+    parts: [{
+      label: 'Router login',
+      steps: ['Plug the router in.', 'Open the router page.', 'Enter the fibre login.', 'Save the settings.']
+    }]
   });
   const built = Afrihelp.buildPrompt({
     verified: true,
@@ -175,11 +250,12 @@ test('a pinned draft prompt uses the current step and the next step only', funct
     sources: [source]
   });
   assert.equal(built.stage, 'solving');
-  assert.match(built.user, /step 2 of 4/);
-  assert.match(built.user, /Current step: Open the router page/);
-  assert.match(built.user, /Next step: Enter the fibre login/);
-  assert.equal((built.user.match(/Current step:/g) || []).length, 1);
-  assert.equal((built.user.match(/Next step:/g) || []).length, 1);
+  assert.match(built.user, /part 1, step 2 of 4/);
+  assert.match(built.user, /Part: Router login/);
+  assert.match(built.user, /Current step \(Router login\): Open the router page/);
+  assert.match(built.user, /Next step \(Router login\): Enter the fibre login/);
+  assert.equal((built.user.match(/Current step \(/g) || []).length, 1);
+  assert.equal((built.user.match(/Next step \(/g) || []).length, 1);
   assert.equal(built.user.includes('Current step: Save the settings.'), false);
   assert.equal(built.user.includes('Next step: Save the settings.'), false);
   assert.match(built.user, /Do not paste the rest of the procedure/);

@@ -223,11 +223,13 @@
     chosen.forEach(function (source) {
       lines.push((source.title || 'Untitled') + (source.url ? ' (' + source.url + ')' : ''));
       if (source.pinned) {
-        lines.push('The client is on step ' + source.step + ' of ' + source.stepTotal + '.');
+        lines.push('The client is on part ' + source.part + ', step ' + source.step + ' of ' + source.stepTotal + '.');
+        lines.push('Part: ' + (source.partLabel || ('Part ' + source.part)));
         lines.push('Steps: ' + source.stepList);
-        lines.push('Give only the current step, in your own words. The next step is context for you. Do not paste the rest of the procedure.');
+        lines.push('Give only the current step, in your own words. The next step is context for you. Do not paste the rest of the procedure. Stay with this part.');
         (source.steps || []).forEach(function (step, index) {
-          lines.push((index === 0 ? 'Current step: ' : 'Next step: ') + step);
+          var label = index === 0 ? source.partLabel : (source.nextPartLabel || source.partLabel);
+          lines.push((index === 0 ? 'Current step' : 'Next step') + (label ? ' (' + label + ')' : '') + ': ' + step);
         });
         return;
       }

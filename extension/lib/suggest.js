@@ -425,22 +425,32 @@
       });
     }
     if (!chosen) return null;
-    var steps = Afrihelp.articleSteps(chunks, chosen.url);
+    var parts = Afrihelp.articleParts ? Afrihelp.articleParts(chunks, chosen.url) : [];
+    var steps = Afrihelp.flattenProcedure ? Afrihelp.flattenProcedure(parts) : Afrihelp.articleSteps(chunks, chosen.url);
     if (steps.length < 3) return null;
     if (!prior && !message.procedureUrl && !Afrihelp.shouldPin({
       stage: input.stage,
       score: chosen.score,
       steps: steps,
+      parts: parts,
       declined: false
     })) return null;
     if (!prior && message.procedureUrl && input.stage !== 'solving') return null;
 
-    var previous = prior && prior.step ? prior.step : 1;
-    var tracked = { step: previous, ok: true };
-    if (!message.skipStepTrack) {
+    var previous = {
+      part: prior && prior.part ? prior.part : 1,
+      step: prior && prior.step ? prior.step : 1
+    };
+    var clientCount = Afrihelp.clientMessageCount ? Afrihelp.clientMessageCount(input.messages) : 0;
+    var holdManual = !!(prior && prior.manual && Number(prior.manualClientCount) === clientCount);
+    var tracked = { part: previous.part, step: previous.step, ok: true, pendingBack: prior && prior.pendingBack };
+    if (holdManual) {
+      tracked = { part: previous.part, step: previous.step, ok: true, pendingBack: null };
+    } else if (!message.skipStepTrack) {
       tracked = await Afrihelp.trackProcedureStep({
-        steps: steps,
+        parts: parts,
         previous: previous,
+        pendingBack: prior && prior.pendingBack,
         messages: input.messages,
         model: message.model,
         num_ctx: message.num_ctx,
@@ -449,14 +459,18 @@
         signal: message.signal
       });
     } else if (message.trackedStep) {
-      tracked = { step: Afrihelp.acceptTrackedStep(message.trackedStep, previous, steps.length), ok: true };
+      var accepted = Afrihelp.acceptTrackedPlace(message.trackedStep, parts, previous);
+      var smoothed = Afrihelp.smoothPlace(parts, previous, accepted, prior && prior.pendingBack);
+      tracked = { part: smoothed.place.part, step: smoothed.place.step, ok: true, pendingBack: smoothed.pendingBack };
     }
     var pin = {
       title: chosen.title,
       url: chosen.url,
       router: chosen.router || sourceRouter(chosen, input.routers),
       score: chosen.score,
+      parts: parts,
       steps: steps,
+      part: tracked.part,
       step: tracked.step
     };
     var complete = Afrihelp.procedureComplete(pin, input.intent, lastClientText(input.messages));
@@ -480,9 +494,15 @@
       url: pin.url,
       router: pin.router,
       score: pin.score,
+      part: pin.part,
       step: pin.step,
+      partTotal: parts[pin.part - 1] ? parts[pin.part - 1].steps.length : 0,
       total: steps.length,
+      parts: parts,
       steps: steps,
+      manual: holdManual,
+      manualClientCount: holdManual ? clientCount : null,
+      pendingBack: tracked.pendingBack || null,
       complete: complete,
       newTopic: newTopic,
       candidates: Afrihelp.otherProcedureCandidates(help, pin.url),

@@ -4,10 +4,14 @@
   var STEP_PREDICT = 24;
   var STEP_SCHEMA = {
     type: 'object',
-    properties: { current_step: { type: 'integer' } },
-    required: ['current_step']
+    properties: {
+      part: { type: 'integer' },
+      step: { type: 'integer' }
+    },
+    required: ['part', 'step']
   };
   var NEW_TOPIC_MARGIN = 8;
+  var MAX_FORWARD = 3;
 
   function clip(value, max) {
     var text = String(value || '').replace(/\s+/g, ' ').trim();
@@ -16,25 +20,96 @@
     return text;
   }
 
-  function parseNumberedSteps(text) {
+  function clipLabel(value) {
+    var text = String(value || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 40) text = text.slice(0, 40);
+    return text;
+  }
+
+  function isQuantityLine(text) {
+    return /^\d+\s*x\s/i.test(String(text || '').trim());
+  }
+
+  function parseProcedureLists(text) {
     var lines = String(text || '').split(/\n/);
-    var steps = [];
+    var lists = [];
     var current = null;
-    lines.forEach(function (line) {
-      var match = String(line || '').match(/^\s*(\d+)\.\s+(.+)/);
+    var pending = null;
+    var lastLabel = '';
+
+    function flushStep() {
+      if (pending && current) current.steps.push(pending.text);
+      pending = null;
+    }
+
+    function flushList() {
+      flushStep();
+      if (current && current.steps.length) lists.push(current);
+      current = null;
+    }
+
+    function nextNumber(from) {
+      var i;
+      for (i = from; i < lines.length; i++) {
+        var found = String(lines[i] || '').match(/^\s*(\d+)\.\s+/);
+        if (found) return Number(found[1]);
+      }
+      return 0;
+    }
+
+    lines.forEach(function (line, index) {
+      var raw = String(line || '');
+      var match = raw.match(/^\s*(\d+)\.\s+(.+)/);
       if (match) {
-        if (current) steps.push(current);
-        current = { n: Number(match[1]), text: match[2].trim() };
+        var n = Number(match[1]);
+        flushStep();
+        if (!current || n === 1 || n <= current.lastN) {
+          flushList();
+          current = { label: clipLabel(lastLabel), steps: [], lastN: 0 };
+        }
+        pending = { text: match[2].trim() };
+        current.lastN = n;
         return;
       }
-      if (!current) return;
-      var extra = String(line || '').trim();
+      var extra = raw.trim();
       if (!extra) return;
-      if (/^\d+\.\d+/.test(extra)) return;
-      current.text = (current.text + ' ' + extra).replace(/\s+/g, ' ').trim();
+      var upcoming = nextNumber(index + 1);
+      var continues = pending && current && upcoming === current.lastN + 1;
+      if (continues) {
+        pending.text = (pending.text + ' ' + extra).replace(/\s+/g, ' ').trim();
+        return;
+      }
+      flushList();
+      lastLabel = extra;
     });
-    if (current) steps.push(current);
-    return steps.filter(function (step) { return step.text; }).map(function (step) { return step.text; });
+    flushList();
+
+    var kept = [];
+    lists.forEach(function (list) {
+      if (list.steps.length < 3) return;
+      var quantity = list.steps.filter(isQuantityLine).length;
+      if (quantity > list.steps.length / 2) return;
+      kept.push({
+        label: list.label || ('Part ' + (kept.length + 1)),
+        steps: list.steps
+      });
+    });
+    kept.forEach(function (list, index) {
+      if (!list.label) list.label = 'Part ' + (index + 1);
+    });
+    return kept;
+  }
+
+  function flattenProcedure(parts) {
+    var steps = [];
+    (parts || []).forEach(function (part) {
+      (part.steps || []).forEach(function (step) { steps.push(step); });
+    });
+    return steps;
+  }
+
+  function parseNumberedSteps(text) {
+    return flattenProcedure(parseProcedureLists(text));
   }
 
   function articleText(chunks, url) {
@@ -46,8 +121,12 @@
     return parts.join('\n');
   }
 
+  function articleParts(chunks, url) {
+    return parseProcedureLists(articleText(chunks, url));
+  }
+
   function articleSteps(chunks, url) {
-    return parseNumberedSteps(articleText(chunks, url));
+    return flattenProcedure(articleParts(chunks, url));
   }
 
   function shouldPin(input) {
@@ -56,32 +135,102 @@
     if (input.declined) return false;
     var score = Number(input.score);
     if (!root.Afrihelp.isConfident || !root.Afrihelp.isConfident(score)) return false;
-    return (input.steps || []).length >= 3;
+    var steps = input.steps || flattenProcedure(input.parts || []);
+    return steps.length >= 3;
   }
 
-  function stepWindow(steps, current) {
-    var list = steps || [];
-    var index = Math.max(1, Math.min(list.length, Number(current) || 1));
-    return {
-      current: index,
-      total: list.length,
-      currentText: list[index - 1] || '',
-      nextText: index < list.length ? list[index] : '',
-      titles: list.map(function (step, i) {
-        return (i + 1) + '. ' + clip(step, 80);
-      })
-    };
+  function partCount(parts) {
+    return (parts || []).length;
   }
 
-  function acceptTrackedStep(raw, previous, stepCount) {
-    var fallback = Math.max(1, Number(previous) || 1);
-    var count = Math.max(0, Number(stepCount) || 0);
+  function stepCount(parts, part) {
+    var list = (parts || [])[part - 1];
+    return list && list.steps ? list.steps.length : 0;
+  }
+
+  function validPlace(parts, place) {
+    if (!place) return false;
+    var part = Number(place.part);
+    var step = Number(place.step);
+    if (!isFinite(part) || !isFinite(step) || Math.round(part) !== part || Math.round(step) !== step) return false;
+    return part >= 1 && part <= partCount(parts) && step >= 1 && step <= stepCount(parts, part);
+  }
+
+  function firstPlace() {
+    return { part: 1, step: 1 };
+  }
+
+  function ordinalOf(parts, place) {
+    if (!validPlace(parts, place)) return 0;
+    var n = 0;
+    var i;
+    for (i = 1; i < place.part; i++) n += stepCount(parts, i);
+    return n + place.step;
+  }
+
+  function placeAt(parts, ordinal) {
+    var left = Math.max(1, Number(ordinal) || 1);
+    var part;
+    for (part = 1; part <= partCount(parts); part++) {
+      var count = stepCount(parts, part);
+      if (left <= count) return { part: part, step: left };
+      left -= count;
+    }
+    var last = partCount(parts);
+    return { part: last || 1, step: stepCount(parts, last) || 1 };
+  }
+
+  function shiftPlace(parts, place, delta) {
+    var next = ordinalOf(parts, place) + (Number(delta) || 0);
+    var max = ordinalOf(parts, { part: partCount(parts), step: stepCount(parts, partCount(parts)) });
+    if (next < 1) next = 1;
+    if (next > max) next = max;
+    return placeAt(parts, next);
+  }
+
+  function stepText(parts, place) {
+    if (!validPlace(parts, place)) return '';
+    return parts[place.part - 1].steps[place.step - 1] || '';
+  }
+
+  function partLabel(parts, part) {
+    var list = (parts || [])[part - 1];
+    return list && list.label ? list.label : ('Part ' + part);
+  }
+
+  function samePlace(a, b) {
+    return !!(a && b && Number(a.part) === Number(b.part) && Number(a.step) === Number(b.step));
+  }
+
+  function acceptTrackedPlace(raw, parts, previous) {
+    var fallback = validPlace(parts, previous) ? { part: previous.part, step: previous.step } : firstPlace();
     var value = raw;
-    if (raw && typeof raw === 'object') value = raw.current_step;
-    if (typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)) value = Number(value);
-    if (typeof value !== 'number' || !isFinite(value) || Math.round(value) !== value) return fallback;
-    if (value < 1 || value > count) return fallback;
-    return value;
+    if (typeof raw === 'string') {
+      try { value = JSON.parse(raw); } catch (error) { return fallback; }
+    }
+    if (!value || typeof value !== 'object') return fallback;
+    var place = { part: Number(value.part), step: Number(value.step) };
+    if (!validPlace(parts, place)) return fallback;
+    return place;
+  }
+
+  function smoothPlace(parts, previous, proposed, pendingBack) {
+    var from = validPlace(parts, previous) ? previous : firstPlace();
+    if (!validPlace(parts, proposed)) {
+      return { place: from, pendingBack: null, accepted: false };
+    }
+    var prevOrd = ordinalOf(parts, from);
+    var nextOrd = ordinalOf(parts, proposed);
+    if (nextOrd > prevOrd + MAX_FORWARD) {
+      return { place: placeAt(parts, prevOrd + MAX_FORWARD), pendingBack: null, accepted: true };
+    }
+    if (nextOrd < prevOrd) {
+      if (samePlace(pendingBack, proposed)) {
+        return { place: proposed, pendingBack: null, accepted: true };
+      }
+      return { place: from, pendingBack: { part: proposed.part, step: proposed.step }, accepted: false };
+    }
+    return { place: proposed, pendingBack: null, accepted: true };
   }
 
   function parseStepPayload(text) {
@@ -108,25 +257,37 @@
     return lines.slice(-6);
   }
 
-  function stepPrompt(steps, messages) {
-    var windowed = stepWindow(steps, 1);
+  function stepPrompt(parts, messages) {
+    var lines = [];
+    (parts || []).forEach(function (part, partIndex) {
+      (part.steps || []).forEach(function (step, stepIndex) {
+        lines.push('Part ' + (partIndex + 1) + ', step ' + (stepIndex + 1) + ': ' + clip(step, 80));
+      });
+    });
     return [
       'Which of these steps is the client on now, or about to do?',
-      'Use the latest messages. Pick the step those messages are doing, not an earlier packaging step.',
       'Steps:',
-      windowed.titles.join('\n'),
+      lines.join('\n') || '(none)',
       'Last messages:',
       recentStepMessages(messages).join('\n') || '(none)',
-      'Reply with JSON only: {"current_step": <integer>}'
+      'Reply with JSON only: {"part": <integer>, "step": <integer>}'
     ].join('\n');
+  }
+
+  function clientMessageCount(messages) {
+    var count = 0;
+    (messages || []).forEach(function (message) {
+      if (message && message.from === 'client' && message.text && !message.system && !message.keepalive) count += 1;
+    });
+    return count;
   }
 
   async function trackProcedureStep(input) {
     input = input || {};
-    var steps = input.steps || [];
-    var previous = Math.max(1, Number(input.previous) || 1);
-    if (steps.length < 3 || !root.Afrihelp.callOllama) {
-      return { step: previous, ok: false, raw: '' };
+    var parts = input.parts || [];
+    var previous = validPlace(parts, input.previous) ? input.previous : firstPlace();
+    if (flattenProcedure(parts).length < 3 || !root.Afrihelp.callOllama) {
+      return { part: previous.part, step: previous.step, ok: false, raw: '', pendingBack: input.pendingBack || null };
     }
     var format = STEP_SCHEMA;
     if (root.Afrihelp.structuredFormat) format = await root.Afrihelp.structuredFormat(STEP_SCHEMA);
@@ -142,22 +303,53 @@
         stream: false,
         allowEmpty: true,
         signal: input.signal
-      }, 'You track which setup step a client is on. Reply with JSON only.', stepPrompt(steps, input.messages));
+      }, 'You track which setup step a client is on. Reply with JSON only.', stepPrompt(parts, input.messages));
       var parsed = parseStepPayload(result && result.text);
-      var step = acceptTrackedStep(parsed, previous, steps.length);
-      var accepted = parsed && acceptTrackedStep(parsed, -1, steps.length) !== -1;
-      return { step: accepted ? step : previous, ok: !!accepted, raw: result && result.text, timings: result && result.timings };
+      var proposed = acceptTrackedPlace(parsed, parts, null);
+      var valid = validPlace(parts, proposed) && parsed && Number(parsed.part) === proposed.part && Number(parsed.step) === proposed.step;
+      if (!valid) {
+        return {
+          part: previous.part,
+          step: previous.step,
+          ok: false,
+          raw: result && result.text,
+          pendingBack: input.pendingBack || null,
+          timings: result && result.timings
+        };
+      }
+      var smoothed = input.manual
+        ? { place: previous, pendingBack: null, accepted: true }
+        : smoothPlace(parts, previous, proposed, input.pendingBack);
+      return {
+        part: smoothed.place.part,
+        step: smoothed.place.step,
+        ok: true,
+        raw: result && result.text,
+        proposed: proposed,
+        pendingBack: smoothed.pendingBack,
+        timings: result && result.timings
+      };
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
-      return { step: previous, ok: false, raw: '', error: error && error.message };
+      return { part: previous.part, step: previous.step, ok: false, raw: '', pendingBack: input.pendingBack || null, error: error && error.message };
     }
   }
 
   function pinnedSource(pin) {
-    if (!pin || !pin.steps || pin.steps.length < 3) return null;
-    var windowed = stepWindow(pin.steps, pin.step);
-    var steps = [windowed.currentText];
-    if (windowed.nextText) steps.push(windowed.nextText);
+    var parts = pin && pin.parts;
+    if (!parts || flattenProcedure(parts).length < 3) return null;
+    var place = validPlace(parts, pin) ? { part: pin.part, step: pin.step } : firstPlace();
+    var next = shiftPlace(parts, place, 1);
+    var currentText = stepText(parts, place);
+    var nextText = samePlace(place, next) ? '' : stepText(parts, next);
+    var titles = [];
+    parts.forEach(function (part, partIndex) {
+      (part.steps || []).forEach(function (step, stepIndex) {
+        titles.push('Part ' + (partIndex + 1) + ', step ' + (stepIndex + 1) + ': ' + clip(step, 80));
+      });
+    });
+    var steps = [currentText];
+    if (nextText) steps.push(nextText);
     return {
       kind: 'help',
       title: pin.title,
@@ -165,10 +357,13 @@
       router: pin.router || '',
       score: pin.score,
       pinned: true,
-      step: windowed.current,
-      stepTotal: windowed.total,
-      stepList: windowed.titles.join(' '),
+      part: place.part,
+      step: place.step,
+      partLabel: partLabel(parts, place.part),
+      stepTotal: stepCount(parts, place.part),
+      stepList: titles.join(' '),
       steps: steps,
+      nextPartLabel: nextText ? partLabel(parts, next.part) : '',
       excerpt: steps.join('\n')
     };
   }
@@ -194,8 +389,11 @@
   }
 
   function procedureComplete(pin, intent, lastClientText) {
-    if (!pin || !pin.steps || !pin.steps.length) return false;
-    if (Number(pin.step) !== pin.steps.length) return false;
+    var parts = pin && pin.parts;
+    if (!parts || !parts.length) return false;
+    var lastPart = parts.length;
+    var lastStep = stepCount(parts, lastPart);
+    if (Number(pin.part) !== lastPart || Number(pin.step) !== lastStep) return false;
     return clientConfirmed(intent, lastClientText);
   }
 
@@ -217,7 +415,7 @@
       return opened;
     }
     if (action.type === 'pick') {
-      return { url: action.url || '', title: action.title || '', step: 1, pinned: true };
+      return { url: action.url || '', title: action.title || '', part: 1, step: 1, pinned: true };
     }
     if (action.type === 'keep') {
       var kept = {};
@@ -225,20 +423,36 @@
       kept.newTopic = false;
       return kept;
     }
+    if (action.type === 'move') {
+      var moved = {};
+      Object.keys(state || {}).forEach(function (key) { moved[key] = state[key]; });
+      var place = shiftPlace(state && state.parts, { part: state.part, step: state.step }, action.delta);
+      moved.part = place.part;
+      moved.step = place.step;
+      moved.partTotal = stepCount(state && state.parts, place.part);
+      moved.manual = true;
+      moved.pendingBack = null;
+      return moved;
+    }
     return state || null;
   }
 
   root.Afrihelp.applyProcedureAction = applyProcedureAction;
+  root.Afrihelp.parseProcedureLists = parseProcedureLists;
   root.Afrihelp.parseNumberedSteps = parseNumberedSteps;
+  root.Afrihelp.flattenProcedure = flattenProcedure;
+  root.Afrihelp.articleParts = articleParts;
   root.Afrihelp.articleSteps = articleSteps;
   root.Afrihelp.articleText = articleText;
   root.Afrihelp.shouldPin = shouldPin;
-  root.Afrihelp.stepWindow = stepWindow;
-  root.Afrihelp.acceptTrackedStep = acceptTrackedStep;
+  root.Afrihelp.acceptTrackedPlace = acceptTrackedPlace;
+  root.Afrihelp.smoothPlace = smoothPlace;
+  root.Afrihelp.shiftPlace = shiftPlace;
   root.Afrihelp.trackProcedureStep = trackProcedureStep;
   root.Afrihelp.pinnedSource = pinnedSource;
   root.Afrihelp.looksLikeNewTopic = looksLikeNewTopic;
   root.Afrihelp.procedureComplete = procedureComplete;
   root.Afrihelp.otherProcedureCandidates = otherCandidates;
+  root.Afrihelp.clientMessageCount = clientMessageCount;
   root.Afrihelp.STEP_SCHEMA = STEP_SCHEMA;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
